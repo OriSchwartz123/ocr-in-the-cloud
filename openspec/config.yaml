@@ -10,6 +10,9 @@ context: |
   Multiple local applications may run at the same time.
   Manager must handle requests from several local applications in parallel, not one at a time.
   Manager starts workers by message count (worker-files-n); never more than 19 instances total.
+  AWS Academy hard limits (docs/aws-academy-constraints.md): max 9 running EC2 instances per region,
+  max 32 vCPU, 20+ concurrent instances deactivates the account. Regions: us-east-1, us-west-2 only.
+  Instances get permissions via the pre-created LabInstanceProfile (LabRole); no new IAM roles can be created.
   Workers pull from a shared queue; the manager does not assign messages to specific workers.
   A worker that dies mid-message must not lose that message (SQS visibility timeout).
   Per-image failures are reported in the output as: <input link> <short exception description>.
