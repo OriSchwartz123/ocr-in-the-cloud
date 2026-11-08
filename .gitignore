@@ -1,0 +1,34 @@
+# ---- Secrets: never commit ----
+*.pem
+*.ppk
+*.key
+.aws/
+credentials
+credentials.*
+*.env
+.env*
+config/app.properties
+!config/app.properties.example
+
+# ---- Build ----
+target/
+*.jar
+*.class
+dependency-reduced-pom.xml
+
+# ---- OCR data / downloaded images ----
+tessdata/
+downloads/
+*.traineddata
+
+# ---- Run outputs (keep only the sample output in samples/) ----
+out/
+*.html
+!samples/*.html
+
+# ---- IDE / OS ----
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db

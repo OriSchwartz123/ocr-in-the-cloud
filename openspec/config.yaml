@@ -1,0 +1,29 @@
+schema: spec-driven
+
+# Hard constraints from the assignment text (Assignment 1: OCR in the Cloud, DSP, BGU).
+# These are requirements, not design choices. Design choices live in docs/decisions/.
+context: |
+  Java + Maven, AWS SDK for Java v2 (ec2, s3, sqs 2.57.0).
+  Three roles: Local Application (non-cloud), Manager (EC2), Workers (EC2).
+  Roles communicate ONLY through SQS and S3.
+  CLI: java -jar <jar> inputFileName outputFileName manager-clients-n worker-files-n [terminate]
+  Multiple local applications may run at the same time.
+  Manager must handle requests from several local applications in parallel, not one at a time.
+  Manager starts workers by message count (worker-files-n); never more than 19 instances total.
+  Workers pull from a shared queue; the manager does not assign messages to specific workers.
+  A worker that dies mid-message must not lose that message (SQS visibility timeout).
+  Per-image failures are reported in the output as: <input link> <short exception description>.
+  No AWS credentials in source, jars, messages or the repo, ever.
+  Environment: AWS Academy lab (short-lived session credentials, region must be consistent).
+  Graded frontally: every design choice must be explainable and justified in README.md.
+
+rules:
+  proposal:
+    - State which questions from docs/design-questions.md this change answers
+    - State what is out of scope
+  design:
+    - For every decision, list the alternatives considered and why they were rejected
+    - Address failure cases (node dies, node stalls, broken communication) explicitly
+    - Address scalability and thread usage explicitly
+  tasks:
+    - Each task must be testable locally before it is tested on AWS

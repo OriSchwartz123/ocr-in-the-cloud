@@ -1,0 +1,7 @@
+# Copy to config/app.properties (git-ignored) and fill in.
+# NON-SECRET settings only. Credentials never go here.
+aws.region=
+s3.bucket=
+ami.id=
+instance.type=
+# Queue names: fill once the number of queues is decided (docs/decisions/)
