@@ -15,6 +15,7 @@ target/
 *.jar
 *.class
 dependency-reduced-pom.xml
+spikes/ocr-comparison/dist/
 
 # ---- OCR data / downloaded images ----
 tessdata/

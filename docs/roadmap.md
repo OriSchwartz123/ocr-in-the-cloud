@@ -13,9 +13,8 @@ Terms follow `docs/glossary.md`. "Close first" items are quoted from `docs/open-
 ## 2. worker-ocr-local
 
 - Includes: OCR of a single image from a link; error classification; no AWS.
-- Depends on decisions: 0005, 0007.
+- Depends on decisions: 0005, 0007, 0010.
 - Close first:
-  - "Which OCR library?" (Worker)
   - "Error classification — the exact list of permanent errors and transient errors, to be set according to the OCR experiment (the handling of each type, and the default for an exception on neither list, are decided in 0007)." (Worker)
 
 ## 3. local-app-local
@@ -51,11 +50,10 @@ Terms follow `docs/glossary.md`. "Close first" items are quoted from `docs/open-
 
 ## 8. ec2-deployment
 
-- Includes: tags and heartbeat; launching managers and workers; the global instance cap and the per-manager worker cap; user-data; JARs in S3; a machine image (AMI) or installing everything on startup; shutdown from inside set to terminate.
-- Depends on decisions: 0002, 0003, 0009.
+- Includes: tags and heartbeat; launching managers and workers; the global instance cap and the per-manager worker cap; user-data; JARs in S3; our own machine image (AMI) with Java 17; shutdown from inside set to terminate.
+- Depends on decisions: 0002, 0003, 0009, 0010.
 - Close first:
-  - "Can a machine image be created?" (Verify in the lab or in the documentation)
-  - "Does user-data run only on the first launch of an instance?" (Verify in the lab or in the documentation)
+  - "The source of `eng.traineddata` for the worker: in the machine image, or downloaded from S3 on every startup. And which version: `tessdata`, `tessdata_fast` or `tessdata_best` (on Windows `tessdata` was tested, on Linux the file from the Ubuntu package; the two gave different texts, `docs/experiments/ocr-comparison.md`)." (Worker)
 
 ## 9. scaling-and-lifecycle
 
@@ -74,7 +72,9 @@ Terms follow `docs/glossary.md`. "Close first" items are quoted from `docs/open-
 
 ## 11. readme-and-measurement
 
-- Includes: the README with all mandatory sections; a run on the sample input file with timing; the improvements from `docs/improvements.md`.
-- Depends on decisions: none listed.
+- Includes: the README with all mandatory sections; a run on the sample input file with timing; the improvements from `docs/improvements.md`. In addition, two README sections:
+  - "OCR library choice": what was tested, how, the results from Windows and from Linux, and why bytedeco was chosen (`docs/experiments/ocr-comparison.md`, 0010).
+  - "AWS Academy environment check" (`docs/experiments/aws-environment-test.md`).
+- Depends on decisions: 0010.
 - Close first:
   - "Measuring the run time on the sample file." (Testing and submission)

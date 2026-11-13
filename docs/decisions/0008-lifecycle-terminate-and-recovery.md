@@ -46,7 +46,7 @@ Managers start up and shut down dynamically. The `terminate` in the assignment i
 - Safety net: tasks in the shared queue with no live manager at all, for example after `terminate` or if all the managers crashed, will not get stuck.
 - A worker that terminates itself immediately: the task returns to the input queue and will be reprocessed by another manager with workers of its own, and a result sent to the queue of a dead manager would not be read.
 - A worker that does not delete anything from S3: the task is reprocessed by another manager, with the same task ID and in the same folder, and the texts are overwritten by line number. Deleting would create a race with the new manager, and could delete the input file or texts that it has already written.
-- Termination and not stopping, and a cleanup script: according to the Learner Lab Readme, instances that were stopped are restarted automatically in the next session, without the software on them necessarily running.
+- Termination and not stopping, and a cleanup script: according to the Learner Lab Readme, instances that were stopped are restarted automatically in the next session, without the software on them necessarily running. Verified in the experiment: user-data runs only on the first launch of an instance, so an instance that the environment restarts in the next session comes up without its software running (`docs/experiments/aws-environment-test.md`).
 
 ## Options considered and rejected
 

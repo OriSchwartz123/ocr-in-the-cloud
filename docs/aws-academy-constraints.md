@@ -25,7 +25,7 @@ Source: the `Readme` of the `Learner Lab`, last updated 2025-06-24. These are fa
 
 - Launching instances from machine images in the region is allowed, including `My AMIs` – that is, machine images you created yourselves
 - Machine images from `AWS Marketplace` are forbidden
-- The document does not say explicitly that creating a machine image is allowed. The `My AMIs` list implies that it is, but this needs to be verified by trying
+- The document does not say explicitly that creating a machine image is allowed. The `My AMIs` list implies that it is. Verified by trying: creating a machine image is allowed (`docs/experiments/aws-environment-test.md`)
 
 ## Sessions and budget
 

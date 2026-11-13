@@ -1,8 +1,8 @@
 # Experiment: OCR library comparison
 
-- Status: Windows results recorded; waiting for the Linux run. No decision yet.
+- Status: complete. Decision: 0010.
 - Code: `spikes/ocr-comparison/` (a throwaway spike, not part of the product)
-- Closes, once a decision is recorded: "Which OCR library?" in `docs/open-questions.md` (Worker)
+- Closed: "Which OCR library?" (Worker), decided in 0010
 
 ## Goal
 
@@ -47,7 +47,7 @@ Both Tesseract engines need the language data file `eng.traineddata`. It is not 
 - **Tess4J 5.20.0 requires Java 17.** It is compiled for Java 17 (class file version 61). This led to the Java 17 decision in 0009.
 - **javaOCR needs training images.** Its `OCRScanner` recognizes a character only by comparing it with training images of that character (`TrainingImageLoader`, `addTrainingImages`), and the library ships no trained data. Training images for the fonts in our input cannot be provided easily, so per the spike's rules this was not worked around: its `init()` fails with an explanation, the failure appears in the results, and the other engines continue. As a result, javaOCR is not a practical option for arbitrary images from the internet.
 - **Tess4J creates the native engine on every image.** `Tesseract.doOCR(File)` calls `init()` and releases the engine inside every call (checked in the bytecode of 5.20.0). So for Tess4J, `init()` is almost free, and the start-up cost appears in the time of every image. bytedeco creates the engine once and reuses it.
-- **Tess4J on Linux depends on an installed Tesseract.** The Tess4J JAR contains native libraries for Windows only. On Linux, JNA looks for `libtesseract` on the machine. If it is missing, the result is an `UnsatisfiedLinkError` per image. Whether it can be installed easily on the worker's machine image, and which version it is, will be checked in the Linux run.
+- **Tess4J on Linux depends on an installed Tesseract.** The Tess4J JAR contains native libraries for Windows only. On Linux, JNA looks for `libtesseract` on the machine. If it is missing, the result is an `UnsatisfiedLinkError` per image. Checked on Linux: it works with Tesseract 5.5.0 from the Ubuntu repository (see "Results: Linux").
 - **bytedeco includes the native libraries.** Nothing needs to be installed on the machine except Java and `eng.traineddata`. The price is JAR size per platform.
 
 ## Asprise: why it was not tested
@@ -146,17 +146,82 @@ The bytedeco JAR is smaller even though it carries native libraries for two plat
 
 - In a shared run, all engines run one after another in the same JVM. The engine that runs first pays for warming up the JVM (loading shared classes, the JIT compiler). The engines after it get native libraries that are already loaded, and memory accumulates. So a shared run is biased against the engine that runs first, and its memory figures cannot be attributed to one engine. For this reason, the comparison is based on the separate runs (`--engines <name>`).
 - In this run the effect on times was small: on lines 1, 6, 7 and 8, Tess4J took 1,372 ms in the shared run (where it ran first) against 1,432 ms alone, and bytedeco took 603 ms against 716 ms. The difference is within the variation between runs. The effect on memory is structural.
-- In an earlier 2-image test run (output not kept), bytedeco's `init()` took 2,799 ms instead of about 270 ms. The likely reason is that on its first run on a machine, JavaCPP extracts its native libraries from the JAR to a cache folder (`~/.javacpp/cache`). A new worker instance would pay this once. To be checked in the Linux run.
+- In an earlier 2-image test run (output not kept), bytedeco's `init()` took 2,799 ms instead of about 270 ms. The likely reason is that on its first run on a machine, JavaCPP extracts its native libraries from the JAR to a cache folder (`~/.javacpp/cache`). A new worker instance would pay this once. On Linux the first-run cost was much smaller, about 100 ms (see "Results: Linux").
 
 ## Results: Linux
 
-To be filled in after the run on EC2. Raw results: `spikes/ocr-comparison/results/ocr-comparison-linux.md`. To check there in particular:
+Environment, 2026-11-13:
 
-- Whether Tess4J works with the Tesseract installed on the machine, and which version.
-- Native memory (process RSS) of each engine running alone.
-- bytedeco's `init()` time on a new machine (first extraction of the native libraries).
-- Times per image on the worker's instance type.
+- EC2 `t3.small` (2 vCPU, 2 GB), credit specification `standard`.
+- Ubuntu 26.04.1 LTS, x86_64. OpenJDK 17.0.21. Max heap: 478 MB (the JVM default, a quarter of the memory).
+- Tesseract 5.5.0 and Leptonica 1.86.0 from the Ubuntu repository. Only Tess4J needs them; bytedeco uses its own Tesseract 5.5.3 and Leptonica 1.87.0 from its JAR.
+- tessdata: `/usr/share/tesseract-ocr/5/tessdata`, from the package `tesseract-ocr-eng`. Both engines used the same file. It is not the same file as on Windows (`tesseract-ocr/tessdata`).
+
+Raw results, in `spikes/ocr-comparison/results/`, run in this order, each engine alone, all 24 lines:
+
+1. `linux-bytedeco.md`: bytedeco, the first run on the instance.
+2. `linux-tess4j.md`: Tess4J.
+3. `linux-bytedeco-2.md`: bytedeco again, after Tess4J.
+
+The downloads were the same as on Windows: the same 12 lines succeeded, and the failures were the same (`HTTP 404` and `ConnectException`).
+
+### Speed per image
+
+| Image (lines) | Tess4J (ms) | bytedeco, run 1 (ms) | bytedeco, run 2 (ms) |
+|---|---|---|---|
+| 1 | 966 | 103 | 104 |
+| 6, 13, 20 | 652, 658, 591 | 177, 178, 177 | 177, 177, 177 |
+| 7, 14, 21 | 2,254, 2,164, 2,168 | 427, 426, 424 | 427, 424, 424 |
+| 8, 15, 22 | 515, 447, 426 | 65, 66, 66 | 65, 66, 66 |
+| 16, 23 | 2,150, 2,152 | 358, 355 | 358, 355 |
+| Init (once) | 16 | 329 | 224 |
+| Total for 12 images | 15,143 | 2,822 | 2,820 |
+| Average per image | 1,262 | 235 | 235 |
+
+- bytedeco: about 235 ms per image, very stable between the two runs.
+- Tess4J: about 1,260 ms per image, 5.4 times slower than bytedeco (on Windows: about 2 times).
+- bytedeco's `init()`: 329 ms in the first run on the instance, 224 ms in the second. The difference of about 100 ms is attributed to extracting the native libraries to the cache folder, which happens only on the first run. It was not measured separately.
+- Tess4J works on Linux with Tesseract 5.5.0 from the Ubuntu repository.
+
+### Checking a confounding factor: CPU credits
+
+`t3` instances can be slowed down when they run out of CPU credits. bytedeco was run again after Tess4J, and got the same total time (2,820 ms against 2,822 ms). So a CPU slowdown caused by credits did not explain the gap.
+
+### Why the gap is larger on Linux
+
+Not measured. Hypotheses:
+
+- Tess4J creates the native engine on every call. On a machine with 2 vCPU this fixed cost may be larger than on the 24-CPU Windows machine.
+- Differences in how the Ubuntu repository builds Tesseract, compared with the build inside bytedeco.
+
+One observation that bears on them: the gap grows with the image, from about 400 ms on the small image of line 8 to about 1,800 ms on lines 7 and 16. So a fixed cost per call alone does not explain it.
+
+### Quality
+
+- Unlike Windows, the texts of the two engines were not identical on Linux. On each of the 5 distinct images, the text length differs by 1 to 13 characters, and the first 100 characters differ. For example, on line 6, Tess4J returned `ABCDEFGHIJKLMNOPQRSTUVUWXYZ` and bytedeco returned `ABCDEFGHIJKLMNOPQRS TUVWXYZ`. On line 1, bytedeco returned `nopqrstuvwxyz` and Tess4J returned `nopqrstuvwxyzZ`.
+- The likely reason is that on Linux the two engines are no longer the same engine: Tess4J used Tesseract 5.5.0 and Leptonica 1.86.0 from Ubuntu, and bytedeco used 5.5.3 and 1.87.0. Neither engine is consistently better.
+- The results of bytedeco itself differ between Windows and Linux (the same Tesseract 5.5.3, but a different `eng.traineddata`). So the choice of the language data file affects the text, and should be made on purpose.
+
+### Memory
+
+| Engine | Process RSS | Heap used after the run (MB) | Heap committed (MB) |
+|---|---|---|---|
+| Tess4J | 168,184 kB (about 164 MB) | 8 | 37 |
+| bytedeco, run 1 | 125,848 kB (about 123 MB) | 7 | 32 |
+| bytedeco, run 2 | 126,508 kB (about 124 MB) | 7 | 32 |
+
+- RSS is the whole memory of the process, including the native memory of Tesseract. bytedeco used about 41 MB less than Tess4J.
+- Both fit comfortably in a 2 GB instance with one engine. This was measured with one thread; several engines in parallel were not measured.
+
+### JAR sizes
+
+Only `ocr-comparison.jar` (44.5 MB) was copied to the instance, so the sizes per engine are those measured on Windows (the same JARs).
+
+### Limits
+
+- The sample is 5 distinct images (12 successful lines, with repeats), all of them font sample images.
+- One run of Tess4J and two runs of bytedeco on one instance.
 
 ## Conclusion
 
-Pending the Linux run. No decision has been made yet. After both runs, the chosen library will be recorded as a new decision in `docs/decisions/`, and "Which OCR library?" will be removed from `docs/open-questions.md`.
+bytedeco was chosen: Tesseract 5.5.3 through bytedeco javacpp-presets, with native libraries for `windows-x86_64` and `linux-x86_64` only. The decision and its reasons are in `docs/decisions/0010-ocr-library.md`.

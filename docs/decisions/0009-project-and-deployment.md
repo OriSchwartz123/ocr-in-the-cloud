@@ -10,7 +10,9 @@ The run command uses one JAR (assignment p. 3), but the OCR dependencies belong 
 
 - A multi-module Maven project: `common`, `local-app`, `manager`, `worker`. Each module produces its own JAR. The JAR of `local-app` is `yourjar.jar` from the run command. The OCR dependencies are only in the `pom.xml` of `worker`.
 - The manager and worker JARs are in S3, and are downloaded on every startup of an instance via user-data.
-- Machine image: if we can create our own machine image, it will include Java and the native dependencies of the OCR. If not, user-data installs everything. Pending one attempt in the lab.
+- Machine image: creating one is allowed. Our own machine image with Java 17; the JARs are downloaded from S3 on every startup via user-data. `ocr-base-v1` was created in the experiment (`docs/experiments/aws-environment-test.md`); it also includes Tesseract from the repository, which is not needed with bytedeco (0010).
+- user-data must start exactly with `#!/bin/bash`, and is base64-encoded when sent from the code.
+- Operating system: Ubuntu 26.04 LTS, x86_64. This is the version that was tested.
 - Permissions for the local application: the standard AWS credentials file on the computer, which the SDK reads automatically. It is updated from AWS Details every session.
 - Permissions for the instances in the cloud: `LabInstanceProfile`.
 - One region.
@@ -22,7 +24,9 @@ The run command uses one JAR (assignment p. 3), but the OCR dependencies belong 
 
 - Modules: resolves the tension in the assignment between one "yourjar.jar" in the run command (assignment p. 3) and "Worker pom.xml" (assignment p. 7); the heavy OCR dependencies stay with the worker.
 - JARs from S3 on every startup: a code change does not require a new machine image.
-- A machine image with the dependencies: fast startup of a worker.
+- A machine image with Java: fast startup of a worker, with nothing to install on startup.
+- `#!/bin/bash` at the very start: in the experiment, user-data with spaces before it did not run, and the only sign was `cloud-init status: error` (`docs/experiments/aws-environment-test.md`). Base64: the EC2 API expects user-data encoded this way, as in the pattern in `code-examples`.
+- Ubuntu 26.04 LTS, x86_64: the environment in which Java 17, the machine image and the OCR experiment were tested. x86_64 matches the native libraries of the OCR (0010).
 - Credentials file: no credentials in code, in messages or in the repo (assignment p. 8).
 - `LabInstanceProfile`: roles cannot be created in the environment, and this is the pre-existing role that grants access to SQS and S3.
 - One region: the assignment warns about region inconsistency.
@@ -32,6 +36,7 @@ The run command uses one JAR (assignment p. 3), but the OCR dependencies belong 
 ## Options considered and rejected
 
 - One JAR for all roles: the manager and the local application would carry the OCR dependencies.
+- No machine image of our own, with user-data installing everything on every startup: a slower startup of every instance.
 - Two regions: close to the deactivation threshold of 20 instances, and complicates queues, machine images and keys.
 - Using the SDK versions from `code-examples`: they are older, and include a dependency on SDK v1.
 - Java 8, as in `code-examples`: requires an older Tess4J (5.19.0 is the last version compiled for Java 8).
