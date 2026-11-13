@@ -48,7 +48,7 @@ Decoding a message body SHALL return a message of the type that its type field n
 
 ### Requirement: Invalid message bodies fail with a clear error
 
-Decoding SHALL fail with a message format error, and SHALL NOT return a partial message, when the body is not valid JSON, has no type field, names an unknown type, lacks a required field, contains a field that its type does not define, or contains a value that is out of range. Creating a message with such values in code SHALL fail in the same way.
+Decoding SHALL fail with a message format error, and SHALL NOT return a partial message, when the body is not valid JSON, is a JSON value that is not an object (including `null`), has no type field, names an unknown type, lacks a required field, contains a field that its type does not define, or contains a value that is out of range. Creating a message with such values in code SHALL fail in the same way.
 
 #### Scenario: Not JSON
 - **WHEN** the message body `hello` is decoded
@@ -69,6 +69,14 @@ Decoding SHALL fail with a message format error, and SHALL NOT return a partial 
 #### Scenario: Line number out of range
 - **WHEN** an image task is created or decoded with line number 0
 - **THEN** it fails with a message format error
+
+#### Scenario: A JSON value that is not an object
+- **WHEN** a message body that is an array (`[]`), a number (`123`), a string (`"x"`) or `true` is decoded
+- **THEN** decoding fails with a message format error
+
+#### Scenario: The JSON value null
+- **WHEN** the message body `null` is decoded, with or without an expected message type
+- **THEN** decoding fails with a message format error, and it does not return `null` and does not fail with any other kind of error, so that the consumer handles it as a message that fails to decode (0012)
 
 ### Requirement: Every consumer logs and deletes a message that fails to decode
 

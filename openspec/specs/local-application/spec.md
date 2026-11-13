@@ -143,11 +143,27 @@ When a text exists at the S3 location of a successful line but cannot be read, t
 
 ### Requirement: An unusable summary file stops the client
 
-When the summary file cannot be read, the local application SHALL stop with an error that names the line of the file and the reason, and SHALL NOT write the output file (0018). This covers a summary file that does not exist, a line that is invalid (see `storage-layout`), and line numbers that repeat or decrease.
+When the summary file cannot be read, the local application SHALL stop with an error that names the line of the file and the reason, and SHALL NOT write the output file (0018). This covers a summary file that does not exist, a line that is invalid (see `storage-layout`), a line that is the JSON value `null`, a link or an error description that cannot be written as UTF-8 (an unpaired surrogate), and line numbers that repeat or decrease. It is found before any output is written.
 
 #### Scenario: An invalid line
 - **WHEN** line 2 of a summary file of three lines is not valid JSON
 - **THEN** the error names line 2 of the summary file, and no output file and no temporary file exist afterwards
+
+#### Scenario: A line that is the JSON value null
+- **WHEN** line 2 of a summary file of three lines is `null`
+- **THEN** the error names line 2 of the summary file, and no output file and no temporary file exist afterwards
+
+#### Scenario: A link that cannot be written as UTF-8
+- **WHEN** the link on line 2 contains an unpaired surrogate, such as the JSON escape `\ud800`
+- **THEN** the error names line 2 and says that the link cannot be written as UTF-8, and no output file and no temporary file exist afterwards
+
+#### Scenario: An error description that cannot be written as UTF-8
+- **WHEN** the error description on line 2 contains an unpaired surrogate
+- **THEN** the error names line 2 and says that the error description cannot be written as UTF-8, and no output file and no temporary file exist afterwards
+
+#### Scenario: A character outside the basic plane is not an error
+- **WHEN** a link or an error description contains a character written as a valid surrogate pair, such as `😀`
+- **THEN** the line is accepted
 
 #### Scenario: Line numbers out of order
 - **WHEN** the summary file has the line numbers 1, 3 and 2, in this order
@@ -175,7 +191,7 @@ Every text inserted into the HTML SHALL be escaped first: the extracted text, th
 
 ### Requirement: The HTML is written to the output file
 
-The local application SHALL write the HTML to a temporary file in the folder of `outputFileName`, and only when the whole HTML has been written, rename it to `outputFileName`, replacing an existing file (0019).
+The local application SHALL write the HTML to a temporary file in the folder of `outputFileName`, and only when the whole HTML has been written, rename it to `outputFileName`, replacing an existing file (0019). When writing fails, the error reported SHALL be the one that caused the failure, even if deleting the temporary file fails as well.
 
 #### Scenario: Writing the output
 - **WHEN** the HTML of a summary file has been built, and `outputFileName` is `out.html` in a folder that exists
@@ -188,6 +204,10 @@ The local application SHALL write the HTML to a temporary file in the folder of 
 #### Scenario: A failure in the middle
 - **WHEN** building the HTML fails after some entries have been written
 - **THEN** `outputFileName` is not created, an existing `outputFileName` is left unchanged, and the temporary file is deleted
+
+#### Scenario: The temporary file cannot be deleted
+- **WHEN** building the HTML fails, and deleting the temporary file fails too
+- **THEN** the error reported is the one that caused the building to fail, and the failure to delete is attached to it and not lost
 
 ### Requirement: The folder of the output file must exist
 
