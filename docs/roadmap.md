@@ -28,9 +28,9 @@ Every change writes its requirements into these specs (`openspec/specs/<capabili
 ## 2. worker-ocr-local
 
 - Includes: OCR of a single image from a link; error classification; no AWS.
-- Depends on decisions: 0005, 0007, 0010.
-- Adds to capabilities: `worker`, `build-and-packaging` (the OCR dependencies, only in `worker`).
-- Close first:
+- Depends on decisions: 0005, 0007, 0010, 0013, 0014.
+- Adds to capabilities: `worker`, `build-and-packaging` (the OCR dependencies, only in `worker`), `system-settings` (the worker's `ocr.tessdata` argument, 0014).
+- Closed by 0013:
   - "Error classification — the exact list of permanent errors and transient errors, to be set according to the OCR experiment (the handling of each type, and the default for an exception on neither list, are decided in 0007)." (Worker)
 
 ## 3. local-app-local
@@ -72,7 +72,7 @@ Every change writes its requirements into these specs (`openspec/specs/<capabili
 ## 8. ec2-deployment
 
 - Includes: tags and heartbeat; launching managers and workers; the global instance cap and the per-manager worker cap; user-data; JARs in S3; our own machine image (AMI) with Java 17; shutdown from inside set to terminate.
-- Depends on decisions: 0002, 0003, 0009, 0010.
+- Depends on decisions: 0002, 0003, 0009, 0010, 0014.
 - Adds to capabilities: `instance-management`, `storage-layout` (the `jars` folder), `system-settings` (the launch arguments in user-data).
 - Close first:
   - "The source of `eng.traineddata` for the worker: in the machine image, or downloaded from S3 on every startup. And which version: `tessdata`, `tessdata_fast` or `tessdata_best` (on Windows `tessdata` was tested, on Linux the file from the Ubuntu package; the two gave different texts, `docs/experiments/ocr-comparison.md`)." (Worker)

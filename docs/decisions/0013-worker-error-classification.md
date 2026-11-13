@@ -1,0 +1,63 @@
+# 0013 — Worker error classification
+
+- Status: accepted
+
+## Context
+
+0007 decides what the worker does with each type of error: on a permanent error it sends an error result and deletes the message; on a transient error it sends nothing and releases the message by setting its visibility timeout to 0; an exception that is on neither list is treated as a transient error; and after 3 receives the worker sends the error result "failed after 3 attempts". 0007 also decides that the worker checks the image size before OCR. It leaves open the exact list of errors of each type, to be set according to the OCR experiment, and does not set a size limit.
+
+The experiment (`docs/experiments/ocr-comparison.md`) found two kinds of download failure in the sample input file: `HTTP 404` (9 of 24 lines) and `ConnectException` (3 of 24 lines). Checked on 2026-11-13: the link that gave `ConnectException`, on `files.microscan.com`, fails because the host name does not exist in DNS ("DNS name does not exist"), not because a server refuses to answer. The Java `HttpClient` reports a host name that does not exist as a `ConnectException` whose cause is `UnresolvedAddressException`.
+
+## Decision
+
+- The worker downloads the image with the Java `HttpClient`: a connect timeout of 15 seconds and a timeout of 30 seconds for the whole request, the values used in the experiment. It follows redirects, except from `https` to `http`.
+- Image size limits, checked before OCR:
+  - At most 10 MB. Checked from `Content-Length` before the body is read, and again while it is read, because `Content-Length` may be missing or wrong.
+  - At most 25 million pixels (width × height), read from the header of the image file before the image is decoded.
+  - These values are a starting point. They will be measured again in the `worker-loop` change, together with the visibility timeout of the worker queue.
+- Permanent errors. The error description is the short text in parentheses:
+  - The link is not a valid URI, has no host, or its scheme is not `http` or `https` ("invalid link").
+  - The host name does not exist: a `ConnectException` (or any exception) whose cause chain contains `UnresolvedAddressException` or `UnknownHostException` ("host not found").
+  - HTTP status 404, and every other 4xx status except 408 and 429, for example 400, 401, 403 (no permission) and 410 ("HTTP <status>").
+  - Any other status that is not 200 and is not on the list of transient errors, for example 204, or a 3xx status left after following redirects ("HTTP <status>").
+  - An empty body, or a file that Leptonica cannot read as an image, for example an HTML page returned with status 200, an SVG file or a damaged file ("not an image").
+  - An image larger than one of the size limits ("image too large: <size>, limit <limit>").
+  - Tesseract fails on the content: it returns no text at all, as opposed to an empty text ("OCR failed").
+- Transient errors. No error result is sent, so they have no error description; the worker logs them:
+  - Any other `ConnectException`: a server that refuses the connection, or no route to it.
+  - A timeout: `HttpConnectTimeoutException` (connect) or `HttpTimeoutException` (the whole request).
+  - A connection lost in the middle: an `IOException` while the body is read, for example `Connection reset` or `EOFException`.
+  - HTTP status 5xx (a server error), 408 (a timeout on the server side) and 429 (too many requests).
+  - An out-of-memory error during the download or the OCR.
+- On neither list, and therefore transient by 0007: a TLS failure (`SSLHandshakeException`), a failure to write the temporary file to the local disk, and any other exception.
+- Not an error of an image: if `eng.traineddata` is missing or Tesseract cannot be initialized, the worker stops at startup, before it receives any message.
+- An image in which OCR succeeds but finds no text is a success with an empty text, not an error.
+- The worker does not retry inside itself. The only retry is through SQS, as decided in 0007.
+
+## Why
+
+- `HTTP 404`, invalid link, not an image, OCR failed: the same request gives the same answer every time, so another attempt is wasted. These are the examples of permanent errors in 0007.
+- Host not found as permanent, although the exception is `ConnectException`: a host name that does not exist stays that way. As a transient error it would cost two unnecessary attempts, and the output line would show "failed after 3 attempts" instead of the real reason, because the worker that sends that final error result does not know why the earlier attempts failed. The cost of this choice: a momentary DNS failure on EC2 becomes an error in the output without another attempt; Amazon's DNS inside the VPC makes this rare.
+- Other 4xx as permanent: they describe the request (no permission, gone, bad request), which does not change between attempts. 408 and 429 are the exceptions, because they say "try again later".
+- 5xx, timeouts, lost connections and refused connections as transient: these are the examples of transient errors in 0007; the same server may answer a moment later.
+- Out-of-memory as transient: it may come from the state of this worker and not from the image; another worker may succeed. If it is caused by the image, the receive count ends it after 3 attempts (0007).
+- TLS failures left on neither list: a certificate that has expired cannot be told apart easily from a handshake that failed for a moment. Treating it as transient by mistake costs two attempts, which is the reasoning of 0007 for unknown exceptions.
+- Two size limits, in bytes and in pixels: a small compressed file can decode into a huge image, and the memory of Tesseract depends on the number of pixels, not on the size of the file. 25 million pixels at 4 bytes per pixel are about 100 MB of native memory for the decoded image. 10 MB is far more than any image in the sample input file. Both values are guesses until they are measured.
+- An empty text as a success: the assignment says that a worker identifies the text in an image "if any" (assignment p. 1), so an image without text is an expected case. OCR worked, and the line in the output shows the image with no text.
+- Timeouts of 15 and 30 seconds: tested in the experiment on Windows and on Linux, with every successful download well within them.
+- No retry inside the worker: 0007 already defines the retry of a transient error through SQS. A second mechanism would add more to explain and would make the time per message harder to predict.
+
+## Options considered and rejected
+
+- Every `ConnectException` as transient, including a host that does not exist: simpler, but two unnecessary attempts per line, and the reason lost from the output.
+- A limit in bytes only: does not protect against a small compressed file that decodes into a huge image.
+- An empty text as a permanent error ("no text found"): contradicts "if any" in the assignment; the image was processed correctly.
+- Shorter timeouts, for example 5 and 20 seconds: a slow server would be released sooner, but these values were not tested.
+- Every 4xx as permanent, including 408 and 429: these two statuses mean that a later attempt may succeed.
+
+## Consequences
+
+- The classification is in one place in the worker's code, and every row in the lists above has a test.
+- A momentary DNS failure becomes an error in the output.
+- The size limits and the timeouts are constants in the code, not settings. Changing them requires a new build.
+- The `worker-loop` change measures the size limits again, and may change them.

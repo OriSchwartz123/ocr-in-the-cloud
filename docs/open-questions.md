@@ -22,9 +22,8 @@ Questions that are still open. A change in OpenSpec states which item here it cl
 ## Worker
 
 - The source of `eng.traineddata` for the worker: in the machine image, or downloaded from S3 on every startup. And which version: `tessdata`, `tessdata_fast` or `tessdata_best` (on Windows `tessdata` was tested, on Linux the file from the Ubuntu package; the two gave different texts, `docs/experiments/ocr-comparison.md`).
-- Is one bytedeco `TessBaseAPI` instance safe to use from several threads, or is one engine per thread needed?
-- Error classification — the exact list of permanent errors and transient errors, to be set according to the OCR experiment (the handling of each type, and the default for an exception on neither list, are decided in 0007).
-- How many images in parallel, and on which instance type?
+- Is one bytedeco `TessBaseAPI` instance safe to use from several threads, or is one engine per thread needed? Does not arise if the direction in "How many images in parallel" is adopted (an engine per thread).
+- How many images in parallel, and on which instance type? Direction: several identical threads in a worker, each with its own loop and its own OCR engine. Why: the global instance cap of 9 limits the number of workers, so more work per worker is the main way to process more images at the same time; and a slow download, of up to 30 seconds (0013), stalls only its own thread and not the whole worker. Limits: 2 vCPUs in t3 instances, the CPU credits, and about 125 MB of memory per engine (in the experiment, the RSS of the whole process with one engine was about 123 MB; the cost of each additional engine was not measured). The number of threads will be set by measurement in `worker-loop`. An engine per thread also answers the question whether one `TessBaseAPI` is safe to use from several threads: no engine is shared, so the question does not arise.
 - The CPU credit mode of t3 instances: the default (unlimited mode) allows use above the baseline at extra cost, and OCR loads the CPU for a long time. Verified that standard mode can be set when launching a t3 instance (`docs/experiments/aws-environment-test.md`). Still open: standard mode, t2, or keeping the default — together with choosing the worker's instance type.
 - A worker that is stuck and not dead.
 
