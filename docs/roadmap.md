@@ -6,7 +6,7 @@ Terms follow `docs/glossary.md`. "Close first" items are quoted from `docs/open-
 
 ## 1. project-skeleton
 
-- Includes: the multi-module Maven project (`common`, `local-app`, `manager`, `worker`); the message classes and JSON serialization in `common`; configuration loading.
+- Includes: the multi-module Maven project (`common`, `local-app`, `manager`, `worker`); the message classes and JSON serialization in `common`; configuration loading; the Maven Wrapper, so that the project can be built without installing Maven.
 - Depends on decisions: 0005, 0009.
 - Close first: none.
 
@@ -16,7 +16,7 @@ Terms follow `docs/glossary.md`. "Close first" items are quoted from `docs/open-
 - Depends on decisions: 0005, 0007.
 - Close first:
   - "Which OCR library?" (Worker)
-  - "Error classification — an error of the image versus an error of the worker." (Worker)
+  - "Error classification — the exact list of permanent errors and transient errors, to be set according to the OCR experiment (the handling of each type, and the default for an exception on neither list, are decided in 0007)." (Worker)
 
 ## 3. local-app-local
 

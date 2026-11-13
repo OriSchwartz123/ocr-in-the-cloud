@@ -57,6 +57,8 @@ Maps each Hebrew term used in the design discussions to the single English term 
 - תור בקרה → control queue
 - תור הודעות מתות → dead-letter queue
 - תור יתום → orphaned queue
+- קבצים יתומים → orphaned files
+- מרוץ → race
 - כתובת (של תור) → queue URL
 - כתובת החזרה → return queue URL
 - למשוך / משיכה → receive
@@ -94,6 +96,14 @@ Maps each Hebrew term used in the design discussions to the single English term 
 - מת → dead
 - תקוע → stuck
 - תג / לתייג → tag
+- מפתח (של תג) → tag key
+- מה מפעיל (כיבוי) → trigger
+- נוהל → procedure
+- אשראי מעבד → CPU credits
+- מצב האשראי → credit mode
+- מצב רגיל → standard mode
+- ברירת המחדל של t3 (שימוש לא מוגבל) → unlimited mode
+- בסיס (ביצועי המעבד) → baseline
 - פעיל (סטטוס) → active
 - דופק → heartbeat
 - חותמת דופק → heartbeat timestamp

@@ -30,7 +30,7 @@ Shutdown:
 5. Deletes its response queue. (0001, 0007)
 6. Deletes its task folder from S3. (0006)
 7. If `terminate` was given, sends a `terminate` message to the shared input queue. (0005, 0008)
-8. If `terminate` was given, tags all manager instances as "marked for shutdown". Why: with a shared input queue, the message reaches only one manager; tags reach every manager. (0008)
+8. If `terminate` was given, tags all manager instances as "marked for shutdown". The client is the only component that writes to this tag key. Why: with a shared input queue, the message reaches only one manager; tags reach every manager. (0008)
 
 Does not:
 - Track the progress of a specific manager; recovery happens through SQS (0008).
@@ -59,24 +59,35 @@ Main loop:
 10. When there is a result for every line of a task, writes the summary file to `tasks/<task ID>/`: one JSON line per image, sorted by line number, with the S3 location of the text or the error description. Why S3 locations and not the texts: the manager does not download any text, and does not do more than it needs to. (0005, 0006)
 11. Sends the done message to the client's response queue. (0001, 0005)
 12. If sending the done message fails because the response queue no longer exists, ignores the error and does not crash. Why: a task can reach two managers because of at-least-once delivery; the client has already received a done message from the first manager and deleted its response queue. (0001)
-13. Only then deletes the task message from the shared input queue. Why: if it crashes before sending the done message, the task returns to the queue and is not lost. (0001, 0007)
-14. If it receives a `terminate` message that was sent before its instance was launched, deletes it and ignores it. The comparison is between the send time of the message in SQS and the launch time of the instance in EC2, both by the AWS clock. Why: after `terminate` all the managers shut down because of the tag, and the message may remain in the shared input queue; without this rule a manager launched later would shut itself down immediately. (0008)
-15. Treats any other `terminate` message, or "marked for shutdown" in its tag, as a shutdown request. (0008)
+13. In that case, also deletes the task folder in S3. Why: the response queue is deleted only when the client has finished successfully or when the cleanup script has run, so no one will read the files; without this, the folder that this manager's workers created again after the client deleted it would be left orphaned. (0006)
+14. Only then deletes the task message from the shared input queue. Why: if it crashes before sending the done message, the task returns to the queue and is not lost. (0001, 0007)
+15. If it receives a `terminate` message that was sent before its instance was launched, deletes it and ignores it. The comparison is between the send time of the message in SQS and the launch time of the instance in EC2, both by the AWS clock. Why: after `terminate` all the managers shut down because of the tag, and the message may remain in the shared input queue; without this rule a manager launched later would shut itself down immediately. (0008)
 
-Shutdown:
-1. Starts shutting down when it has no clients, or on a shutdown request. (0008)
-2. Marks "shutting-down" in its tag. (0002, 0008)
-3. Stops receiving from the shared input queue. Why: a task it does not receive stays in the queue for another manager, so no task is lost. (0008)
-4. On a shutdown request, first finishes the tasks it has already received: waits for its workers to finish and sends the done messages. (0008)
-5. Terminates its workers. (0008)
-6. Deletes its worker queue and results queue. (0001, 0008)
-7. Terminates itself; shutdown from inside terminates the instance and does not only stop it. (0008)
+Shutdown — there are two kinds: because of `terminate`, and because of no clients.
+
+What triggers it:
+- Shutdown because of `terminate`:
+  1. "Marked for shutdown" in its tag, which it sees in the heartbeat check. (0008)
+  2. A `terminate` message that was sent after its instance was launched. It deletes the message after it has started the shutdown. Why: so that the message does not return to the shared input queue. (0008)
+- Shutdown because of no clients:
+  3. It has had no clients over a sustained period. (0008)
+
+The procedure, the same for all three triggers:
+1. Marks "shutting-down" in its tag. (0002, 0008)
+2. Stops receiving from the shared input queue. Why: a task it does not receive stays in the queue for another manager, so no task is lost. (0008)
+3. Finishes the tasks it has already received, and sends their done messages (assignment p. 2). In a shutdown because of no clients there are no such tasks, so this step is empty. (0008)
+4. Terminates its workers. (0008)
+5. Deletes its worker queue and results queue. (0001, 0008)
+6. Terminates itself; shutdown from inside terminates the instance and does not only stop it. (0008)
+
+After the shutdown: tasks that are still in the shared input queue wait there. If no live manager is left, the safety net of their clients launches a new manager. (0008)
 
 Does not:
 - Download any text (0006).
 - Produce HTML (0006).
 - Launch managers (0002).
 - Delete the clients' response queues (0008).
+- Write to the "marked for shutdown" tag key; only the client writes to it (0008).
 - Choose n per task; it uses the n of the client that launched it (0004).
 
 ### Worker
@@ -99,7 +110,7 @@ Main loop:
 11. In parallel with the steps above, watches its manager's heartbeat. (0002, 0008)
 
 Shutdown:
-1. If it discovers that its manager's heartbeat is dead, deletes that manager's worker queue and results queue. An error on deleting a queue that has already been deleted is ignored. (0008)
+1. If it discovers that its manager's heartbeat is dead, deletes that manager's worker queue and results queue, and nothing in S3. An error on deleting a queue that has already been deleted is ignored. Why nothing in S3: another manager reprocesses the task with the same task ID and in the same folder, and the texts are overwritten by line number; deleting would race with the new manager and could delete the input file or texts it has already written. (0008)
 2. Then terminates itself immediately, without finishing its current work. Why: the task returns to the shared input queue and is reprocessed by another manager with workers of its own, and a result sent to the queue of a dead manager would not be read. (0008)
 3. Otherwise, it runs until its manager terminates it, on scale-down or when the manager shuts down. (0003, 0008)
 
@@ -107,6 +118,7 @@ Does not:
 - Put the extracted text inside a message (0006).
 - Need a return queue URL in each message (0001).
 - Finish its current work when its manager is dead (0008).
+- Delete anything from S3 (0008).
 
 ### Cleanup script
 
@@ -139,7 +151,7 @@ Does:
 16. A worker receives an image task (long polling of 20 seconds) and checks the receive count. If it is greater than 3, it sends a "failed after 3 attempts" error result and deletes the message. (0007)
 17. Otherwise, the worker checks the image size and runs OCR, extending the visibility timeout every 20 seconds. On a permanent error, it sends an error result with a short description, deletes the message, and continues to the next message. On a transient error, it does not send a result and does not delete the message, but releases it immediately by setting its visibility timeout to 0; after 3 receives, step 16 sends the final error result. (0007)
 18. The worker uploads the extracted text to `tasks/<task ID>/texts/` (one file per line), sends an OCR result to the results queue, and only then deletes the image task message. (0005, 0006, 0007)
-19. In parallel, each worker watches its manager's heartbeat; if it is dead, the worker deletes the manager's queues and terminates itself. (0008)
+19. In parallel, each worker watches its manager's heartbeat; if it is dead, the worker deletes the manager's queues, deletes nothing in S3, and terminates itself. (0008)
 20. The manager receives each OCR result, records it by line number, and only then deletes it. A duplicate result only updates the same line. (0005, 0007)
 21. In the periodic check, the manager recomputes the number of workers; if more workers are running than required over a sustained period, it shuts down one worker. If launching a worker failed, it retries here. (0003)
 22. When there is a result for every line, the manager writes the summary file to `tasks/<task ID>/`: one JSON line per image, sorted by line number, with the S3 location of the text or the error description. (0005, 0006)
@@ -148,7 +160,7 @@ Does:
 25. The client downloads the summary file and the texts, and builds the HTML in the format of `samples/output-example.html`, escaping every text. The line of an image that failed is the image link from the input file and a short description of the exception. (0006)
 26. Only after it has downloaded the summary file and built the HTML, the client deletes the done message, and only then deletes its response queue. It also deletes its task folder from S3. (0001, 0006, 0007)
 27. If `terminate` was given, the client sends a `terminate` message and tags all manager instances as "marked for shutdown". (0008)
-28. The manager now has no clients (or has received a shutdown request): it marks "shutting-down" in its tag, stops receiving from the input queue, terminates its workers, deletes its worker queue and results queue, and terminates itself. A manager that receives a `terminate` message that was sent before its instance was launched deletes the message and ignores it; the comparison is between the send time of the message in SQS and the launch time of the instance in EC2, both by the AWS clock. (0008)
+28. The manager shuts down: because of no clients, when it has had no clients over a sustained period; or because of `terminate`, when it sees "marked for shutdown" in its tag or receives a `terminate` message that was sent after its instance was launched (that message it deletes after it has started the shutdown). In both kinds the procedure is the same: it marks "shutting-down" in its tag, stops receiving from the input queue, finishes the tasks it has already received and sends their done messages (none, in a shutdown because of no clients), terminates its workers, deletes its worker queue and results queue, and terminates itself. A manager that receives a `terminate` message that was sent before its instance was launched deletes the message and ignores it; the comparison is between the send time of the message in SQS and the launch time of the instance in EC2, both by the AWS clock. (0008)
 29. At the end of the session, the cleanup script terminates any instance with the system's tags and deletes the system's queues and files, including the shared input queue. (0001, 0008)
 
 ## Part 3 — What changes with two clients in parallel
@@ -159,7 +171,7 @@ Does:
 - If the first manager is full, the second client launches another manager, after counting the system's running instances against the global instance cap. The per-manager worker cap (cap − 3) leaves a slot for another manager and one worker of its own. (0002, 0003)
 - With two managers, either one can receive a task from the shared input queue; a full manager simply does not receive. Each manager has its own worker queue, results queue and workers. (0001)
 - One manager serving two tasks: it keeps both task messages invisible and extends each one every 20 seconds. Its worker queue holds image tasks of both tasks, and m counts the messages of all its tasks together. Results are matched to a task by task ID and line number. (0003, 0005, 0007)
-- Because of at-least-once delivery, a task may reach two managers. After the first done message, the client deletes its response queue, so a second done message never reaches it: either it is deleted together with the queue, or sending it fails because the queue no longer exists, and that manager ignores the error and does not crash. (0001)
-- If one manager crashes, its task messages stop being extended, return to the shared input queue, and the other manager takes them; that manager's workers delete its queues and terminate themselves. (0008)
+- Because of at-least-once delivery, a task may reach two managers. After the first done message, the client deletes its response queue, so a second done message never reaches it: either it is deleted together with the queue, or sending it fails because the queue no longer exists, and that manager ignores the error, does not crash, and deletes the task folder in S3 that its workers created again. (0001, 0006)
+- If one manager crashes, its task messages stop being extended, return to the shared input queue, and the other manager takes them; that manager's workers delete its queues and terminate themselves, but delete nothing in S3, because the other manager reprocesses the task in the same folder. (0008)
 - If one client sends `terminate`: all managers are tagged "marked for shutdown"; each manager finishes the tasks it has received, sends their responses and terminates itself. The other client's task, if it is still in the shared input queue, is not lost: while waiting, that client's safety net finds no live manager and launches one, subject to the cap. After the shutdown, a new client can launch a new manager. The `terminate` message itself may remain in the shared input queue; a manager launched later that receives it deletes it and ignores it, because it was sent before that manager's instance was launched. (0008)
-- A manager shuts down only when it has no clients; while either client is still being served, its manager keeps running. (0008)
+- Without `terminate`, a manager shuts down only when it has had no clients over a sustained period; while either client is still being served, its manager keeps running. (0008)

@@ -25,6 +25,7 @@ Questions that are still open. A change in OpenSpec states which item here it cl
 - Which OCR library?
 - Error classification — the exact list of permanent errors and transient errors, to be set according to the OCR experiment (the handling of each type, and the default for an exception on neither list, are decided in 0007).
 - How many images in parallel, and on which instance type?
+- The CPU credit mode of t3 instances: the default (unlimited mode) allows use above the baseline at extra cost, and OCR loads the CPU for a long time. Decide between standard mode, t2, or keeping the default — together with choosing the instance type, after measuring the memory in the experiment.
 - A worker that is stuck and not dead.
 
 ## Local application

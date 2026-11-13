@@ -12,7 +12,7 @@ Applies to every queue: long polling of 20 seconds on every receive (0007).
 - Created by: the client, if it does not exist, the same way it creates the bucket (0001).
 - Written by: clients — new task messages and `terminate` messages (0005, 0008).
 - Read by: managers. A manager receives a task only when it has free capacity (0001).
-- Messages deleted by: the manager, and a task message only after it has sent the done message to the client (0001, 0007). A `terminate` message that was sent before the manager's instance was launched is deleted and ignored by the manager that receives it (0008).
+- Messages deleted by: the manager, and a task message only after it has sent the done message to the client (0001, 0007). A `terminate` message that was sent before the manager's instance was launched is deleted and ignored by the manager that receives it. A `terminate` message that was sent after the launch starts the manager's shutdown, and the manager deletes it after it has started the shutdown, so that it does not return to the queue (0008).
 - Queue deleted by: only the cleanup script, because it is shared by all managers (0001).
 - Visibility timeout: 60 seconds; the manager extends it every 20 seconds for each active task (0007).
 
@@ -41,7 +41,7 @@ Applies to every queue: long polling of 20 seconds on every receive (0007).
 
 - How many: one per client (0001).
 - Created by: the client, before it sends a task. Its name is based on the client's UUID (0001, 0005).
-- Written by: the manager — done messages (0005). If sending fails because the queue no longer exists, the manager ignores the error and does not crash: a task can reach two managers because of at-least-once delivery, and the client deletes its response queue after the first done message (0001).
+- Written by: the manager — done messages (0005). If sending fails because the queue no longer exists, the manager ignores the error and does not crash: a task can reach two managers because of at-least-once delivery, and the client deletes its response queue after the first done message (0001). In that case the manager also deletes the task folder in S3, because no one will read the files (0006).
 - Read by: the client that created it, until it receives the first done message (0001).
 - Messages deleted by: the client — it deletes the done message only after it has downloaded the summary file and built the HTML; only then does it delete the queue (0007).
 - Queue deleted by: the client, after it has received a response; the cleanup script deletes queues left over by clients that crashed, by name prefix (0001).
@@ -107,4 +107,5 @@ Applies to every message: the message body is JSON, with a field that states the
 - Fields:
   - type
   - client ID
-- Handling: a manager that receives a `terminate` message that was sent before its instance was launched deletes the message and ignores it. The comparison is between the send time of the message in SQS and the launch time of the instance in EC2, both by the AWS clock (0008).
+- Handling: a manager that receives a `terminate` message that was sent before its instance was launched deletes the message and ignores it. The comparison is between the send time of the message in SQS and the launch time of the instance in EC2, both by the AWS clock. A `terminate` message that was sent after the launch starts the manager's shutdown, and the manager deletes it after it has started the shutdown (0008).
+- Kept only because the assignment defines that the client sends a termination message to the manager (assignment p. 2); the "marked for shutdown" tag alone already reaches every manager (0008).
