@@ -15,6 +15,9 @@ According to the assignment, the texts are uploaded to S3 (assignment p. 1), the
 - The summary file: one JSON line per image, sorted by line number, with the S3 location of the text and not the text itself, or the error description.
 - The client downloads the texts and builds the HTML in the format of `samples/output-example.html`, and escapes every text before it inserts it into the HTML. The line of an image that failed: the image link from the input file and a short description of the exception (assignment p. 1).
 
+### The bucket's namespace
+
+- The bucket is created in the Global namespace, as in the experiment (`docs/experiments/aws-environment-test.md`). The new option, Account Regional namespace, is not used.
 ## Why
 
 - Text in S3: one code path, no message size problem, and it matches the assignment's summary ("upload the extracted texts to S3").
@@ -23,6 +26,10 @@ According to the assignment, the texts are uploaded to S3 (assignment p. 1), the
 - Escaping: OCR text can contain characters that break HTML.
 - The manager deletes the task folder when the response queue no longer exists: the queue is deleted only when the client has finished successfully or when the cleanup script has run, so no one will read the files. Without this, after the client has received a done message from one manager and deleted the folder, the workers of a second manager would create it again, and the files would be left orphaned. A case that is not covered: a client that crashed before it received a response — the queue exists, the send succeeds, and the cleanup script cleans up.
 
+### The bucket's namespace
+
+- The Global namespace is the one that was tested, and the one that the examples of the course and of `code-examples/` assume: the name is unique in the whole of AWS, so it carries the unique suffix this decision already requires.
+- The effect of the new option on names and on access from the code was not checked, and nothing in the assignment needs it.
 ## Options considered and rejected
 
 - Text inside the message, with truncation: loses information.
@@ -33,6 +40,9 @@ According to the assignment, the texts are uploaded to S3 (assignment p. 1), the
 - The manager produces the HTML: contradicts the division of steps in the assignment (assignment p. 4, steps 11 and 16), and loads the manager.
 - No summary file: deviates from the assignment.
 
+### The bucket's namespace
+
+- Account Regional namespace: a name that is unique only inside the account and the region, so the unique suffix might not be needed. Not tested, and a change in how the bucket is named and found from the code, which this assignment does not need. Can be tried later if the Global namespace causes a problem.
 ## Consequences
 
 - A write to S3 per image, and a read from S3 per image at the client. At our scale the cost is negligible.

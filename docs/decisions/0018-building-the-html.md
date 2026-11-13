@@ -135,4 +135,4 @@
 ### A text that exists but cannot be read
 
 - In Java, `new String(bytes, UTF_8)` replaces invalid bytes silently. The S3 implementation in `sqs-s3-plumbing` must decode with a decoder that reports them (`CodingErrorAction.REPORT`), or with a method that already does, such as `Files.readString`.
-- A read from S3 that fails for a network reason would also become `text unreadable` unless it is retried; retries stay the open question "Retries on network failures" (Infrastructure).
+- A read from S3 that fails for a network reason would also become `text unreadable` unless it is retried; retries are decided in 0020: the SDK's own retry strategy, and a text that still cannot be read becomes `text unreadable`.

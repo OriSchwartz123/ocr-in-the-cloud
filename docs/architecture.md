@@ -27,10 +27,16 @@ Shutdown:
 2. Downloads the summary file. (0006)
 3. Reads and checks the whole summary file before anything is written; if it is unusable (an invalid line, or line numbers that repeat or decrease), stops with an error that names the line of the file, and writes no output. Then reads the texts one at a time and builds the HTML in the format of `samples/output-example.html`, in UTF-8, escaping every text: a successful line is the image and its text, with the line breaks at the end of the text removed and every other line break shown as `<br>`; a failed line is the image link and the short description of the exception, without an image; a text that does not exist is shown as `text missing`, and a text that cannot be read, including invalid UTF-8, as `text unreadable`, and the rest of the output is written as usual. The HTML is written to a temporary file in the folder of `outputFileName` and renamed when it is complete, replacing an existing file. Why escaping: OCR text can contain characters that break HTML. Why a temporary file: a crash never leaves a half-written output. (0006, 0017, 0018, 0019)
 4. Deletes the done message. Why only now: delete only after processing, the same principle as at the worker and the manager. (0007)
+   - If building the HTML fails (steps 2 and 3), steps 4 to 6 are not done: the done message, the response queue and the task folder stay for debugging. Steps 7 and 8 are done if `terminate` was given. The client prints what failed and what it left in AWS, with a different message for a broken summary file and for a file that could not be written, and exits with status 1. (0007, 0020)
 5. Deletes its response queue. (0001, 0007)
 6. Deletes its task folder from S3. (0006)
 7. If `terminate` was given, sends a `terminate` message to the shared input queue. (0005, 0008)
 8. If `terminate` was given, tags all manager instances as "marked for shutdown". The client is the only component that writes to this tag key. Why: with a shared input queue, the message reaches only one manager; tags reach every manager. (0008)
+
+Failures:
+- A call to SQS, S3 or EC2 that fails is retried by the retry strategy of the SDK, `RetryMode.STANDARD` with three attempts in total, set explicitly when the client of the SDK is created, and not by loops of our own. After the SDK has given up: a text that cannot be read from S3 becomes `text unreadable`; the loop that waits for the done message waits 20 seconds and goes on to the next round; any other step stops the client with a message and exit status 1. (0020)
+- Credentials that have expired: the client prints that they have expired and that a new session has to be started and the client run again, and exits with status 1, without a retry. (0020)
+- A client that crashed is not resumed; it is run again as a new task. (0020)
 
 Does not:
 - Track the progress of a specific manager; recovery happens through SQS (0008).

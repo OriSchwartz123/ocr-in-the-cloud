@@ -11,6 +11,7 @@ Questions that are still open. A change in OpenSpec states which item here it cl
 - The size limit of an SQS message.
 - A limit on the number of queues in the account.
 - How quickly a tag update becomes visible to everyone.
+- The error code that SQS and S3 return for expired credentials (expected: `ExpiredToken`), so that the client can recognize it (0020).
 
 ## Manager
 
@@ -27,7 +28,6 @@ Questions that are still open. A change in OpenSpec states which item here it cl
 
 ## Local application
 
-- A client that crashed midway — can it resume?
 - An input path with characters that are not allowed on Windows throws an uncaught exception in `LocalAppArguments` (`Path.of` throws `InvalidPathException`). To fix: make it a normal argument error, as `local-app-local` already does for `outputFileName`. This is code from `project-skeleton`.
 
 ## Parameters
@@ -39,9 +39,6 @@ Questions that are still open. A change in OpenSpec states which item here it cl
 
 ## Infrastructure
 
-- Global namespace versus Account Regional namespace for the S3 bucket. The experiment used Global namespace; the effect of the new option on names and on access from the code was not checked (`docs/experiments/aws-environment-test.md`).
-- Retries on network failures.
-- What happens when the local application's credentials expire in the middle of a run.
 - What exactly the cleanup script does.
 
 ## Testing and submission
@@ -60,7 +57,3 @@ Questions that are still open. A change in OpenSpec states which item here it cl
 ## worker-loop
 
 - Add tests for conditions the worker code classifies but no test covers? From `worker-ocr-local`: a temporary file that cannot be created, an interrupted download, a closed engine, and a downloaded file whose size cannot be read (all transient). They match the default rule "an exception on neither list is a transient error" (0007). The null link (permanent `invalid link`, as "a link that is not a valid URI") already has a test. These conditions are not named in `openspec/specs/worker/spec.md`.
-
-## sqs-s3-plumbing
-
-- What does the client do when building the HTML fails? 0007 says the done message is deleted only after the HTML is built, so after a failure it stays in the queue. Not decided: whether the response queue and the task folder are deleted, which exit status is used, and whether a `SummaryException` (the summary is broken) is handled differently from an `IOException` (the HTML could not be written). The exceptions that can leave `HtmlOutput.build` are listed in the archived `local-app-local` design.md, section "Errors leaving `HtmlOutput.build`". Related: "A client that crashed midway — can it resume?" (Local application).

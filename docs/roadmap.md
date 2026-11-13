@@ -49,10 +49,17 @@ Every change writes its requirements into these specs (`openspec/specs/<capabili
   - Creating and sending the new task message (P2).
   - Opening the summary file, and handling a summary file that does not exist as 0018 requires (the error and no output), because `HtmlOutput.build` receives an already open reader.
   - The S3 `TextReader` wraps every failure, including SDK exceptions, in an `IOException`, so that it becomes `text unreadable` and does not stop the whole build; `HtmlReport` catches only `IOException`. With a test that proves it: a fake S3 client that throws an SDK exception (not an `IOException`) gives `text unreadable` for that line, and the other lines are written.
-  - What the client does when building the HTML fails is an open question, see `docs/open-questions.md`, section sqs-s3-plumbing.
-- Depends on decisions: 0001, 0005, 0006, 0007, 0012.
+  - The client's failure policy of 0020: the exit status and the message when the HTML cannot be built, `terminate` still sent, the retry strategy `RetryMode.STANDARD` set explicitly when each client is created, the loop that waits 20 seconds and goes on to the next round, and the message and exit status for expired credentials.
+  - A check in the first run, against SDK 2.57.0, of the retry policy that each client actually uses (the documentation was read for the latest version): that it is `standard`, with three attempts in total.
+- Depends on decisions: 0001, 0005, 0006, 0007, 0012, 0020.
 - Adds to capabilities: `message-protocol` (the queues, the receive method), `storage-layout` (the bucket and the folders), `system-settings` (the queue names).
-- Close first: none.
+- Closed by 0020 (the client's failure policy):
+  - "What does the client do when building the HTML fails?" (sqs-s3-plumbing)
+  - "Retries on network failures." (Infrastructure): the SDK's `RetryMode.STANDARD`, three attempts in total, set explicitly.
+  - "What happens when the local application's credentials expire in the middle of a run." (Infrastructure)
+  - "A client that crashed midway — can it resume?" (Local application): no; added to `docs/improvements.md`.
+- Closed by 0006:
+  - "Global namespace versus Account Regional namespace for the S3 bucket." (Infrastructure): Global.
 
 ## 5. worker-loop
 
