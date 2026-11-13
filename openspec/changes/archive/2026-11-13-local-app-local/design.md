@@ -149,6 +149,29 @@ Alternatives:
 - A broken summary file (a bug in the manager): found before anything is written (D3), reported with its line (D4), and no output is written (0018).
 - A mistake in the output path: found at startup, before any AWS work (0019).
 
+### Errors leaving `HtmlOutput.build`
+
+Everything below leaves `build` and is for the caller (`sqs-s3-plumbing`, P1) to turn into a message and an exit status. In every case no output file is created, an existing `outputFileName` is unchanged, and no `ocr-*.tmp` file is left, except where a point says otherwise. The exceptions were checked against the code, not only the spec.
+
+- `SummaryException` (unchecked), from `SummaryReader`. The message is `summary file line <n>: <reason>`, and the reason is one of: `the line is empty`; the message of `SummaryLineCodec` (`summary line is not valid JSON: …`, `invalid summary line: …`, or a field message such as `lineNumber must be at least 1, but was 0`); `line number <a> is not greater than the line number <b> before it`. For a codec failure the cause is the `MessageFormatException`. It means the summary is broken, which is a bug in the manager and not a user error (D3, D4, 0018). Found before the temporary file is created. In the spec and the design.
+- `IOException` while reading the summary (`readLine`). The message is the JDK's, for example `MalformedInputException: Input length = 1` if the caller built a strict UTF-8 reader and the bytes are invalid, or a network error if the summary comes from S3. It means the summary could not be read. Found before the temporary file is created. Not in the spec: the spec covers a summary file that does not exist, which `build` cannot see because it receives an open reader (a follow-up of `sqs-s3-plumbing`).
+- `IOException` `the folder of the output file does not exist: <folder>`, from `OutputFile`. The folder was checked at startup and has disappeared since (D7, 0019). In the spec. When the output path is a file system root, `<folder>` is `null`.
+- `IOException` from the file system, with the JDK's message, when creating the temporary file, opening it, writing, closing, or renaming (disk full, no permission, a read-only folder, and on Windows an output file that is open in another program). It means the HTML could not be written. Covered by the scenario "A failure in the middle" in general terms; the individual causes are not listed.
+- `IOException` `the file system cannot rename the output file in one step: <output>`, with the `AtomicMoveNotSupportedException` as the cause (D7, Risks). In the design.
+- `IOException` `MalformedInputException: Input length = 1` from the UTF-8 encoder, when a link or an error description contains an unpaired surrogate (a JSON escape such as `\ud800`). A text cannot cause it, since texts are decoded strictly. Not in the spec or the design. Checked with a probe; the build ends with this exception and leaves nothing behind.
+- Any `RuntimeException` thrown by `TextReader`, for example an SDK exception from the S3 implementation. `HtmlReport` catches only `IOException`, so it is not turned into `text unreadable`: it stops the whole build and leaves `build` unchanged. The temporary file is deleted. Not in the spec; D1 says that every other failure throws `IOException`, which is a rule for the implementer, and the follow-up of `sqs-s3-plumbing` is to enforce it with a test.
+- `NullPointerException` (`line is null`) when a summary line is the JSON value `null`. `SummaryLineCodec.decode` returns `null` for it instead of rejecting it, and `SummaryReader` does not check. Checked with a probe. Not in the spec or the design, and it is a defect: the spec says that an invalid line is `SummaryException` with its line number. Found before the temporary file is created.
+- An `IOException` thrown while deleting the temporary file, in the `finally` of `OutputFile.write`, replaces the exception that was already being thrown, and the original is lost. Rare (on Windows, a locked file). Not in the spec or the design. In this case the temporary file may be left.
+- Programming errors are not handled: a null argument gives `NullPointerException`, and `OutOfMemoryError` for a very large summary is an `Error`. Not in the spec.
+
+What the caller does: `SummaryException` says that the summary is unusable; every other exception says that the HTML could not be built. In both cases the client does not write an output, prints the message and exits with a non-zero status; what else it does with the done message, the response queue and the task folder is an open decision of `sqs-s3-plumbing` (see its follow-up).
+
+Caught inside, never leaving `build`:
+- `IOException` from `TextReader.read` for a successful line: logged as a warning with the line number, the location and the exception, and shown as the entry `text unreadable` (0018). The build goes on.
+- An empty `Optional` from `TextReader.read` is not an exception: shown as `text missing` (0018).
+- `MessageFormatException` from the codec: turned into `SummaryException` with the line of the file (D4).
+- `AtomicMoveNotSupportedException`: turned into the `IOException` above.
+
 ### Scalability and threads
 
 - One thread. The client has nothing else to do while it builds the HTML.

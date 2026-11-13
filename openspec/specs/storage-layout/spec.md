@@ -1,0 +1,54 @@
+# storage-layout Specification
+
+## Purpose
+Defines what the system stores in S3 and in what form: in this change, the format of the summary file that the manager writes and the client reads; later changes add the bucket, the task folders and the `jars` folder.
+
+## Requirements
+
+### Requirement: The summary file has one JSON line per image
+
+The summary file of a task SHALL contain exactly one line per image task of that task, each line a single JSON object, sorted by line number, with no line number repeated (0005, 0006). A link that appears twice in the input file SHALL have two lines.
+
+#### Scenario: A task of three images
+- **WHEN** the summary file of a task with three image tasks, for the line numbers 1, 2 and 3, is read
+- **THEN** it has three lines, with the line numbers 1, 2 and 3 in this order, and each line is one JSON object
+
+#### Scenario: A link that appears twice
+- **WHEN** the input file has the same link on lines 1 and 2
+- **THEN** the summary file has a line for line number 1 and a separate line for line number 2, each with that link
+
+### Requirement: The fields of a summary line
+
+Each summary line SHALL have the fields `lineNumber` (at least 1), `link` (non-empty) and `success`, and either `textLocation` (`{bucket, key}`) when `success` is true, or a non-empty `errorDescription` when it is false; the field that does not apply SHALL NOT be written (0017). A summary line SHALL have no `type` and no `taskId`.
+
+#### Scenario: A successful image
+- **WHEN** the summary line of line 1, link `http://example.com/a.png`, whose text was uploaded to the key `tasks/<task ID>/texts/1` in bucket `b`, is written
+- **THEN** it is `{"lineNumber":1,"link":"http://example.com/a.png","success":true,"textLocation":{"bucket":"b","key":"tasks/<task ID>/texts/1"}}`, with no `errorDescription`
+
+#### Scenario: A failed image
+- **WHEN** the summary line of line 2, link `http://example.com/missing.png`, which ended in the error description `HTTP 404`, is written
+- **THEN** it is `{"lineNumber":2,"link":"http://example.com/missing.png","success":false,"errorDescription":"HTTP 404"}`, with no `textLocation`
+
+### Requirement: A summary line never holds the text
+
+No summary line SHALL contain an extracted text; a successful line SHALL give only the S3 location of its text (0006).
+
+#### Scenario: A long text
+- **WHEN** the summary line of an image whose extracted text is several kilobytes long is written
+- **THEN** its size does not depend on the text: it has the location of the text and not the text
+
+### Requirement: An invalid summary line is rejected
+
+A summary line SHALL be rejected when it is not a single JSON object, has a field that is not listed, misses a required field, has a field of the wrong type, has both `textLocation` and `errorDescription`, or neither (0017).
+
+#### Scenario: Both a location and a description
+- **WHEN** a summary line that has both `textLocation` and `errorDescription`, or neither, is read
+- **THEN** it is rejected as invalid
+
+#### Scenario: An unknown field
+- **WHEN** a summary line has the field `text`
+- **THEN** it is rejected as invalid, with an error that names `text`
+
+#### Scenario: A missing line number
+- **WHEN** a summary line has no `lineNumber`
+- **THEN** it is rejected as invalid, and the line number does not become 0

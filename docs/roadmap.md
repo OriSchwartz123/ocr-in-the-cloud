@@ -43,6 +43,13 @@ Every change writes its requirements into these specs (`openspec/specs/<capabili
 ## 4. sqs-s3-plumbing
 
 - Includes: creating the bucket and the queues; creating and sending the new task message (`local-app-local` proposal, P2); sending and receiving with long polling; extending the visibility timeout; reading the receive count; the shared receive method that logs and deletes a message that fails to decode, used by every consumer.
+- Carried over from `local-app-local` (archived; its design.md has the section "Errors leaving `HtmlOutput.build`"):
+  - An S3 implementation of `TextReader` that maps "no such key" to an empty `Optional`, decodes with a reporting UTF-8 decoder and not `new String(bytes, UTF_8)`, and has its own test with invalid bytes (0018).
+  - Calling `HtmlOutput.build` from `LocalApplication.run` after the done message and before it is deleted (0007); printing `SummaryException` and other errors and returning a non-zero status.
+  - Creating and sending the new task message (P2).
+  - Opening the summary file, and handling a summary file that does not exist as 0018 requires (the error and no output), because `HtmlOutput.build` receives an already open reader.
+  - The S3 `TextReader` wraps every failure, including SDK exceptions, in an `IOException`, so that it becomes `text unreadable` and does not stop the whole build; `HtmlReport` catches only `IOException`. With a test that proves it: a fake S3 client that throws an SDK exception (not an `IOException`) gives `text unreadable` for that line, and the other lines are written.
+  - What the client does when building the HTML fails is an open question, see `docs/open-questions.md`, section sqs-s3-plumbing.
 - Depends on decisions: 0001, 0005, 0006, 0007, 0012.
 - Adds to capabilities: `message-protocol` (the queues, the receive method), `storage-layout` (the bucket and the folders), `system-settings` (the queue names).
 - Close first: none.
