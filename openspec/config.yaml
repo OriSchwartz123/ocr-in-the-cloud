@@ -19,6 +19,9 @@ context: |
   No AWS credentials in source, jars, messages or the repo, ever.
   Environment: AWS Academy lab (short-lived session credentials, region must be consistent).
   Graded frontally: every design choice must be explainable and justified in README.md.
+  Design decisions in docs/decisions/ are final; see CLAUDE.md for how to handle gaps.
+  Base AWS SDK usage on the patterns in code-examples/.
+  Terminology: docs/glossary.md.
 
 rules:
   proposal:
@@ -28,5 +31,6 @@ rules:
     - For every decision, list the alternatives considered and why they were rejected
     - Address failure cases (node dies, node stalls, broken communication) explicitly
     - Address scalability and thread usage explicitly
+    - Reference the decisions in docs/decisions/ that this design implements; do not re-decide them
   tasks:
     - Each task must be testable locally before it is tested on AWS

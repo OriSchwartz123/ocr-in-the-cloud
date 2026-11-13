@@ -1,0 +1,80 @@
+# Suggested order of OpenSpec changes
+
+Based on the assignment's recommended order (p. 5): each component locally, then together locally, then on AWS. A suggestion, not a decision – may be changed.
+
+Terms follow `docs/glossary.md`. "Close first" items are quoted from `docs/open-questions.md`, with their section in parentheses.
+
+## 1. project-skeleton
+
+- Includes: the multi-module Maven project (`common`, `local-app`, `manager`, `worker`); the message classes and JSON serialization in `common`; configuration loading.
+- Depends on decisions: 0005, 0009.
+- Close first: none.
+
+## 2. worker-ocr-local
+
+- Includes: OCR of a single image from a link; error classification; no AWS.
+- Depends on decisions: 0005, 0007.
+- Close first:
+  - "Which OCR library?" (Worker)
+  - "Error classification — an error of the image versus an error of the worker." (Worker)
+
+## 3. local-app-local
+
+- Includes: parsing the input file; creating the new task message; parsing the summary file; generating the HTML with escaping, matching `samples/output-example.html`.
+- Depends on decisions: 0005, 0006.
+- Close first: none.
+
+## 4. sqs-s3-plumbing
+
+- Includes: creating the bucket and the queues; sending and receiving with long polling; extending the visibility timeout; reading the receive count.
+- Depends on decisions: 0001, 0006, 0007.
+- Close first: none.
+
+## 5. worker-loop
+
+- Includes: the full worker loop against real SQS and S3, run locally.
+- Depends on decisions: 0001, 0007, 0008.
+- Close first: none.
+
+## 6. manager-core
+
+- Includes: receiving tasks only when the manager has free capacity; splitting a task into image tasks; collecting results by line number; building the summary file; sending the done message. Run locally.
+- Depends on decisions: 0001, 0003, 0005, 0006, 0007.
+- Close first:
+  - "Which threads, and what is the role of each one?" (Manager)
+
+## 7. local-integration
+
+- Includes: all three components together on one machine; two clients in parallel.
+- Depends on decisions: none listed.
+- Close first: none.
+
+## 8. ec2-deployment
+
+- Includes: tags and heartbeat; launching managers and workers; the global instance cap and the per-manager worker cap; user-data; JARs in S3; a machine image (AMI) or installing everything on startup; shutdown from inside set to terminate.
+- Depends on decisions: 0002, 0003, 0009.
+- Close first:
+  - "Can a machine image be created?" (Verify in the lab or in the documentation)
+  - "Does user-data run only on the first launch of an instance?" (Verify in the lab or in the documentation)
+
+## 9. scaling-and-lifecycle
+
+- Includes: scale-down with hysteresis; manager shutdown with no clients; `terminate` via tags and message; recovery from a manager crash; a worker that terminates itself; the client's safety net.
+- Depends on decisions: 0003, 0008.
+- Close first:
+  - "The hysteresis values — threshold, time and margin." (Parameters)
+  - "How often the client's safety net checks." (Parameters)
+
+## 10. cleanup-script
+
+- Includes: cleanup at the end of a session — instances, queues and S3.
+- Depends on decisions: 0008.
+- Close first:
+  - "What exactly the cleanup script does." (Infrastructure)
+
+## 11. readme-and-measurement
+
+- Includes: the README with all mandatory sections; a run on the sample input file with timing; the improvements from `docs/improvements.md`.
+- Depends on decisions: none listed.
+- Close first:
+  - "Measuring the run time on the sample file." (Testing and submission)
