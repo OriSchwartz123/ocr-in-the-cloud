@@ -51,6 +51,8 @@ All tasks run locally; none needs an AWS account or the internet (assignment p. 
 ## Workflow follow-up
 
 - `sqs-s3-plumbing`: an S3 implementation of `TextReader` that maps "no such key" to an empty `Optional`, decodes with a reporting UTF-8 decoder and not `new String(bytes, UTF_8)`, and has its own test with invalid bytes (0018); calling `HtmlOutput.build` from `LocalApplication.run` after the done message and before it is deleted (0007); printing `SummaryException` and other errors and returning a non-zero status; creating and sending the new task message (P2).
+  - Opening the summary file, and handling a summary file that does not exist as 0018 requires (the error and no output), because `HtmlOutput.build` receives an already open reader.
+  - The S3 `TextReader` wraps every failure, including SDK exceptions, in an `IOException`, so that it becomes `text unreadable` and does not stop the whole build; `HtmlReport` catches only `IOException`.
 - `manager-core`: writing the summary file with `SummaryLineCodec`, and the open question on blank lines and an input file with no links (0019).
 - Summarize what was implemented and why, in terms the student can explain in the exam, with references to 0005, 0006, 0013 and 0017–0019 (CLAUDE.md).
 - Archive the change after the student has reviewed it.

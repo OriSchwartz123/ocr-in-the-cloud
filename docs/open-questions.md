@@ -28,6 +28,7 @@ Questions that are still open. A change in OpenSpec states which item here it cl
 ## Local application
 
 - A client that crashed midway — can it resume?
+- An input path with characters that are not allowed on Windows throws an uncaught exception in `LocalAppArguments` (`Path.of` throws `InvalidPathException`). To fix: make it a normal argument error, as `local-app-local` already does for `outputFileName`. This is code from `project-skeleton`.
 
 ## Parameters
 
