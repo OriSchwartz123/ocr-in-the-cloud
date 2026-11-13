@@ -4,9 +4,7 @@ Questions that are still open. A change in OpenSpec states which item here it cl
 
 ## Ask in class
 
-- Are several managers in parallel allowed?
 - A cap of 9 in one region, or deployment across two regions?
-- The policy on using AI tools.
 
 ## Verify in the lab or in the documentation
 
@@ -48,7 +46,11 @@ Questions that are still open. A change in OpenSpec states which item here it cl
 ## Testing and submission
 
 - Local testing of each component.
-- Testing two clients in parallel.
+- Testing two clients in parallel, and 2 and 3 managers in parallel (0015).
 - Measuring the run time on the sample file.
 - Verifying that no instance or file is left.
 - Phrasing the scalability for the README.
+
+## worker-loop
+
+- Add tests for conditions the worker code classifies but no test covers? From `worker-ocr-local`: a temporary file that cannot be created, an interrupted download, a closed engine, and a downloaded file whose size cannot be read (all transient). They match the default rule "an exception on neither list is a transient error" (0007). The null link (permanent `invalid link`, as "a link that is not a valid URI") already has a test. These conditions are not named in `openspec/specs/worker/spec.md`.
