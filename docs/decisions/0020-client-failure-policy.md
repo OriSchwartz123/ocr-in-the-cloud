@@ -7,6 +7,26 @@
 - The client runs for a long time and talks to SQS and S3 over the network, with credentials that last four hours (0009). The decisions so far cover what a component does with a message it cannot decode (0012), with a worker's error (0007) and with a text it cannot read (0018). They do not say what the client does when its own work fails: building the HTML (0007 only says that the done message is not deleted until the HTML is built), a network call that fails, credentials that expire, or a client that crashed.
 - The command line of the assignment is fixed: `inputFileName outputFileName manager-clients-n worker-files-n [terminate]` (assignment p. 3). Raised in the design of `local-app-local` and in the review of `sqs-s3-plumbing`.
 
+### The retry strategy of every component
+
+- "Retries" below sets the retry strategy of the client's AWS clients. The clients of every component are created by the same code in the shared module (`sqs-s3-plumbing`), and nothing was said about those of the manager and the worker. Raised as Q4 in the `sqs-s3-plumbing` proposal.
+
+### Expired credentials while the texts are read
+
+- The S3 text reader turns every failure into `text unreadable`, so that one bad text does not stop the build (0018). After the credentials expire, every text that is left would become `text unreadable`, and the output would be written as if many images had failed. Raised as Q5 in the `sqs-s3-plumbing` proposal.
+
+### `terminate` after any failure
+
+- "When building the HTML fails" sends `terminate` after a failed HTML build. Other failures stop the client ("Retries", "Any other step"), so taken literally they did not send it: for example, a failure to delete the response queue after the HTML was written. Raised as Q6 in the `sqs-s3-plumbing` proposal.
+
+### A response queue that no longer exists
+
+- The waiting loop goes on after every failed round ("Retries"). If the response queue was deleted while the client waits (by the cleanup script, or by hand), every round fails, forever, and the done message can never arrive: the manager's send fails, and it deletes the task folder (0006). Raised as Q7 in the `sqs-s3-plumbing` proposal.
+
+### A summary file that does not exist
+
+- 0018 lists a summary file that does not exist among the summary files that cannot be used. "When building the HTML fails" gives a broken summary file and a file that could not be read different messages, and a missing summary file fits both. Raised as Q10 in the `sqs-s3-plumbing` proposal.
+
 ## Decision
 
 ### Resuming after a crash
@@ -17,7 +37,7 @@
 ### When building the HTML fails
 
 - The done message, the response queue and the task folder are not deleted. They stay for debugging.
-- If `terminate` was given, the client still sends the `terminate` message and tags the managers (shutdown steps 7 and 8 of the client). The user asked for the shutdown, and a failure of the HTML must not leave managers running.
+- If `terminate` was given, the client still sends the `terminate` message and tags the managers (shutdown steps 7 and 8 of the client). The user asked for the shutdown, and a failure of the HTML must not leave managers running. This is one case of the rule in "`terminate` after any failure" below.
 - The client exits with status 1 and prints a message that says what failed and what it left in AWS: the response queue, the task folder `tasks/<task ID>/` and the done message in the queue.
 - A `SummaryException` (the summary file is broken, a bug in the manager) and an `IOException` (the HTML could not be written, or a file could not be read) get different messages and the same exit status 1.
 - No output file is written, and an existing output file is unchanged (0018, 0019).
@@ -28,12 +48,39 @@
 - After the SDK has given up:
   - Reading a text from S3 for the HTML: the line becomes `text unreadable` (0018), and the build goes on.
   - The loop that waits for the done message: the client logs the failure, waits 20 seconds, and goes on to the next round of the loop. 20 seconds is the length of the long polling.
-  - Any other step: the client stops, prints a message that says which step failed and what it left in AWS, and exits with status 1.
+  - Any other step: the client stops, prints a message that says which step failed and what it left in AWS, and exits with status 1. It still sends `terminate`, by the rule in "`terminate` after any failure" below.
 
 ### Credentials that expired
 
 - The client recognizes the error of expired credentials, prints that the credentials have expired and that a new session has to be started and the client run again, and exits with status 1. It does not retry, and in the waiting loop it does not go on to the next round.
 - The cleanup of what the client left is the work of the cleanup script (0008).
+
+### The retry strategy of every component
+
+- The shared code that creates the AWS clients sets `RetryMode.STANDARD`, with its default number of attempts, for every component: the client, the manager and the worker.
+
+### Expired credentials while the texts are read
+
+- Expired credentials are the one failure that the S3 text reader does not turn into `text unreadable`. The HTML build stops, no output file is written, and the temporary file is deleted (0019).
+- The client then ends as in "Credentials that expired" above, and leaves everything in AWS, as after a failed HTML build.
+
+### `terminate` after any failure
+
+- If `terminate` was given, the client sends it at the end of its run, whatever failed before: a step at startup, the waiting loop, the HTML build, or a step of the cleanup after the HTML. A failed step still stops the steps after it; sending `terminate` is the one thing that is still done.
+- The only exception is expired credentials: then nothing more is sent.
+- The rule applies once the client has its AWS clients, that is, after its arguments and settings were checked. An error in either ends the run before any call to AWS.
+- If sending `terminate` fails too, that is printed as well, and the exit status stays 1.
+- After a failed cleanup step, the output file that was already written stays.
+
+### A response queue that no longer exists
+
+- A receive that fails because the response queue no longer exists stops the waiting loop. The client prints that its response queue was deleted while it waited, and exits with status 1, without a retry. `terminate` is sent by the rule above.
+- The error is recognized by the SDK's own exception for a queue that does not exist. That a receive from a deleted queue throws it is verified on AWS in `sqs-s3-plumbing`.
+
+### A summary file that does not exist
+
+- A summary file that is not at the location in the done message gets the message of a broken summary file, not that of a file that could not be read. The message names the bucket and the key, and says that the file does not exist.
+- A summary file that exists but cannot be read, after the SDK's retries, keeps the message of a file that could not be read.
 
 ## Why
 
@@ -63,6 +110,29 @@
 - Retrying cannot help: no retry will succeed until a new session is started.
 - The user needs to know why the client stopped, and what to do. A general network error message would send them looking in the wrong place.
 
+### The retry strategy of every component
+
+- One behavior to explain. The reasons of "Retries" hold for every component: `legacy` is deprecated, and the number of attempts can be stated in the README.
+
+### Expired credentials while the texts are read
+
+- A problem of one line is an error line; a problem of the whole system stops everything.
+- An output full of `text unreadable` would hide the reason, and the client would fail only later, at the first deletion.
+
+### `terminate` after any failure
+
+- The reason of "When building the HTML fails" holds for every failure: `terminate` is an instruction about the system, and managers that are left running cost money.
+- One rule, instead of a list of the failures after which it is sent.
+- Expired credentials: no call can succeed until a new session is started.
+
+### A response queue that no longer exists
+
+- The done message can never arrive, so the next rounds cannot help. The user learns at once, instead of a log line every 20 seconds until they stop the client.
+
+### A summary file that does not exist
+
+- The manager sent a done message, which says that the summary file is there. A missing summary file is therefore a bug in the manager, as 0018 classes it.
+
 ## Options considered and rejected
 
 ### Resuming after a crash
@@ -91,9 +161,52 @@
 - Retrying with the same credentials: cannot succeed.
 - Reading new credentials from the file on every failure and carrying on: the standard credentials file may have been updated, but this is a path that depends on how the user refreshes it and that cannot be tested locally; the user is told what to do instead.
 
+### The retry strategy of every component
+
+- The strategy as an argument, given only by the client, with the manager and the worker choosing in their own changes: an argument that has one value.
+
+### Expired credentials while the texts are read
+
+- Turning it into `text unreadable`, like every other failure: one rule, but the output hides the reason.
+
+### `terminate` after any failure
+
+- Sending it only after a failed HTML build, as this decision said before: managers that the user asked to shut down stay running after any other failure.
+- Trying every cleanup step even after one has failed: leaves less behind, but has the most paths to test.
+- Trying to send it with expired credentials as well: the call cannot succeed.
+
+### A response queue that no longer exists
+
+- Going on to the next round, as for any other failure: a client that can never finish.
+
+### A summary file that does not exist
+
+- The message of a file that could not be read: it points to the network or the disk, not to the manager.
+
 ## Consequences
 
 - The retry strategy of every client is a line in its creation code, and the README can state its value: standard, three attempts. The policy that a client really uses is checked in the first run against SDK 2.57.0 (the roadmap, `sqs-s3-plumbing`).
 - The waiting loop has no end of its own: with a failure that persists (for example, the network is down), it logs one failure every 20 seconds and keeps going until the network returns or the user stops it. This follows 0008 (no fixed timeout at the client); the timeout proportional to the input is in `docs/improvements.md`.
 - After a failed HTML build the account holds a queue, a task folder and a done message that only the cleanup script, or the user, removes.
 - The error code that SQS and S3 return for expired credentials has to be verified against the real services in `sqs-s3-plumbing` (`docs/open-questions.md`, "Verify in the lab or in the documentation").
+
+### The retry strategy of every component
+
+- The manager's and the worker's changes do not choose a retry strategy again.
+
+### Expired credentials while the texts are read
+
+- One exception to the rule that the S3 text reader turns every failure into `text unreadable`, with its own test (`client-aws-wiring`).
+
+### `terminate` after any failure
+
+- After expired credentials, managers that the user asked to shut down may still run. The message for expired credentials says that `terminate` was not sent. The managers shut down when they have no clients (0008), when the client is run again with `terminate` after a new session, or by the cleanup script.
+- Sending the message is implemented in `client-aws-wiring`, and tagging the managers in `ec2-deployment`.
+
+### A response queue that no longer exists
+
+- One more error to recognize, verified on AWS like expired credentials.
+
+### A summary file that does not exist
+
+- It is the only message of a broken summary file that names no line of the file.

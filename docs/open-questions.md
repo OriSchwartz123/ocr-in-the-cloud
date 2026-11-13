@@ -56,4 +56,6 @@ Questions that are still open. A change in OpenSpec states which item here it cl
 
 ## worker-loop
 
+- How the manager and the worker are run locally against the real SQS and S3. By 0009 ("The source of the credentials in the code"), they take their credentials only from `LabInstanceProfile`, which a local computer does not have, while the roadmap runs them locally in `worker-loop` and `manager-core`. Options: test them locally only with fakes, and against AWS only on EC2 (`ec2-deployment`); or a startup argument that selects the credentials file for a local run, which would change 0009 and the user-data command line (0011). To decide before `worker-loop`; also affects `manager-core`.
+
 - Add tests for conditions the worker code classifies but no test covers? From `worker-ocr-local`: a temporary file that cannot be created, an interrupted download, a closed engine, and a downloaded file whose size cannot be read (all transient). They match the default rule "an exception on neither list is a transient error" (0007). The null link (permanent `invalid link`, as "a link that is not a valid URI") already has a test. These conditions are not named in `openspec/specs/worker/spec.md`.

@@ -6,6 +6,10 @@
 
 According to the assignment, the texts are uploaded to S3 (assignment p. 1), the manager produces a summary file and the client produces HTML (assignment p. 4). An SQS message has a size limit. The assignment recommends a dedicated bucket (assignment p. 7).
 
+### The key of the input file
+
+- The decision above puts the input file in the folder `tasks/<task ID>/`, without naming its object. The client chooses the key, and puts it in the new task message. Raised as Q9 in the `sqs-s3-plumbing` proposal.
+
 ## Decision
 
 - The text extracted from each image is always uploaded to S3, and the message contains only its S3 location.
@@ -18,6 +22,12 @@ According to the assignment, the texts are uploaded to S3 (assignment p. 1), the
 ### The bucket's namespace
 
 - The bucket is created in the Global namespace, as in the experiment (`docs/experiments/aws-environment-test.md`). The new option, Account Regional namespace, is not used.
+
+### The key of the input file
+
+- The client uploads the input file, unchanged, to `tasks/<task ID>/input.txt`, whatever the file is named on the computer.
+- The keys of the summary file and of the texts are set by the changes that write them (`manager-core` and `worker-loop`). The client does not need them: the done message gives the location of the summary file, the summary file gives the locations of the texts, and the client deletes its folder by the prefix `tasks/<task ID>/`.
+
 ## Why
 
 - Text in S3: one code path, no message size problem, and it matches the assignment's summary ("upload the extracted texts to S3").
@@ -30,6 +40,12 @@ According to the assignment, the texts are uploaded to S3 (assignment p. 1), the
 
 - The Global namespace is the one that was tested, and the one that the examples of the course and of `code-examples/` assume: the name is unique in the whole of AWS, so it carries the unique suffix this decision already requires.
 - The effect of the new option on names and on access from the code was not checked, and nothing in the assignment needs it.
+
+### The key of the input file
+
+- A fixed name is simple, and the manager does not depend on the user's file name.
+- No character of a file name ends up in a key, and no file name can collide with `texts` or with the summary file.
+
 ## Options considered and rejected
 
 - Text inside the message, with truncation: loses information.
@@ -43,6 +59,15 @@ According to the assignment, the texts are uploaded to S3 (assignment p. 1), the
 ### The bucket's namespace
 
 - Account Regional namespace: a name that is unique only inside the account and the region, so the unique suffix might not be needed. Not tested, and a change in how the bucket is named and found from the code, which this assignment does not need. Can be tried later if the Global namespace causes a problem.
+
+### The key of the input file
+
+- The original file name, `tasks/<task ID>/<file name>`: easy to recognize in the console, but every character a file name can have ends up in a key, and a file named like the `texts` folder or the summary file would collide.
+
 ## Consequences
 
 - A write to S3 per image, and a read from S3 per image at the client. At our scale the cost is negligible.
+
+### The key of the input file
+
+- The original file name is not seen in S3. The client's log has it.

@@ -35,40 +35,59 @@ Every change writes its requirements into these specs (`openspec/specs/<capabili
 
 ## 3. local-app-local
 
-- Includes: reading the summary file, and the texts from a local folder in place of S3; generating the HTML with escaping, matching `samples/output-example.html`; writing the output file; the checks of the output file argument. Creating the new task message moved to item 4, and parsing the input file was removed: the manager does it (`local-app-local` proposal, P2).
+- Includes: reading the summary file, and the texts from a local folder in place of S3; generating the HTML with escaping, matching `samples/output-example.html`; writing the output file; the checks of the output file argument. Creating the new task message moved to item 5 (`client-aws-wiring`; it was first moved to item 4, which was later split), and parsing the input file was removed: the manager does it (`local-app-local` proposal, P2).
 - Depends on decisions: 0005, 0006, 0013, 0017–0019.
 - Adds to capabilities: `local-application`, `storage-layout` (the format of the summary file).
 - Close first: none.
 
 ## 4. sqs-s3-plumbing
 
-- Includes: creating the bucket and the queues; creating and sending the new task message (`local-app-local` proposal, P2); sending and receiving with long polling; extending the visibility timeout; reading the receive count; the shared receive method that logs and deletes a message that fails to decode, used by every consumer.
+- Includes: the SQS and S3 code that every component shares, in `common`, and its tests against AWS. No call to EC2, and no change to the client's run; connecting the client is item 5 (`sqs-s3-plumbing` proposal, P1).
+  - Creating the AWS clients: the region from the settings, one source of credentials per component (0009), and the retry strategy `RetryMode.STANDARD` set explicitly for every component (0020).
+  - The queue names, with the fixed prefix `dsp-ocr` (0001).
+  - Creating and deleting a queue, with the visibility timeout of the shared input queue (0007); sending a message; deleting a message; extending the visibility timeout and releasing a message.
+  - The shared receive method: long polling, one message, the receive count, and logging and deleting a message that fails to decode, used by every consumer (0007, 0012).
+  - S3: creating the bucket if it does not exist, uploading a file, reading an object, and deleting every object of a task folder (0006).
+  - Recognizing expired credentials and a queue that does not exist (0020).
+  - Tests against AWS that run only on request, with a name prefix unique to each run, and a check that nothing with the prefix is left (`sqs-s3-plumbing` proposal, P3, P4).
+  - Checks in the first run, against SDK 2.57.0: the retry policy that each client actually uses (that it is `standard`, with three attempts in total; the documentation was read for the latest version); the error code that SQS and S3 return for expired credentials; the exception for a queue that does not exist; and a delete with a receipt handle after the visibility timeout has passed.
+- Depends on decisions: 0001, 0006, 0007, 0009, 0012, 0020.
+- Adds to capabilities: `message-protocol` (the queue names, the receive method, extending and releasing a message), `storage-layout` (the bucket, deleting a task folder), `system-settings` (the region and the source of the credentials of every AWS client), `build-and-packaging` (the SQS and S3 artifacts in `common`, the AWS tests).
+- Close first: none.
+- Closed by 0020 (the client's failure policy):
+  - "Retries on network failures." (Infrastructure): the SDK's `RetryMode.STANDARD`, three attempts in total, set explicitly.
+- Closed by 0006:
+  - "Global namespace versus Account Regional namespace for the S3 bucket." (Infrastructure): Global.
+- Closes when its check is done: "The error code that SQS and S3 return for expired credentials" (Verify in the lab or in the documentation).
+- Implements the answers recorded in the `sqs-s3-plumbing` proposal: 0001 ("The names of the queues", Q2), 0009 ("The source of the credentials in the code", Q3), 0020 ("The retry strategy of every component", Q4).
+
+## 5. client-aws-wiring
+
+- Includes: the client's run against SQS and S3, without EC2: generating the task ID; creating the bucket and the shared input queue if they do not exist; uploading the input file; creating the response queue; creating and sending the new task message (`local-app-local` proposal, P2); waiting for the done message; building the HTML from S3; deleting the done message, the response queue and the task folder; and sending `terminate`. Moved out of item 4 by the `sqs-s3-plumbing` proposal, P1.
 - Carried over from `local-app-local` (archived; its design.md has the section "Errors leaving `HtmlOutput.build`"):
   - An S3 implementation of `TextReader` that maps "no such key" to an empty `Optional`, decodes with a reporting UTF-8 decoder and not `new String(bytes, UTF_8)`, and has its own test with invalid bytes (0018).
   - Calling `HtmlOutput.build` from `LocalApplication.run` after the done message and before it is deleted (0007); printing `SummaryException` and other errors and returning a non-zero status.
   - Creating and sending the new task message (P2).
   - Opening the summary file, and handling a summary file that does not exist as 0018 requires (the error and no output), because `HtmlOutput.build` receives an already open reader.
-  - The S3 `TextReader` wraps every failure, including SDK exceptions, in an `IOException`, so that it becomes `text unreadable` and does not stop the whole build; `HtmlReport` catches only `IOException`. With a test that proves it: a fake S3 client that throws an SDK exception (not an `IOException`) gives `text unreadable` for that line, and the other lines are written.
-  - The client's failure policy of 0020: the exit status and the message when the HTML cannot be built, `terminate` still sent, the retry strategy `RetryMode.STANDARD` set explicitly when each client is created, the loop that waits 20 seconds and goes on to the next round, and the message and exit status for expired credentials.
-  - A check in the first run, against SDK 2.57.0, of the retry policy that each client actually uses (the documentation was read for the latest version): that it is `standard`, with three attempts in total.
-- Depends on decisions: 0001, 0005, 0006, 0007, 0012, 0020.
-- Adds to capabilities: `message-protocol` (the queues, the receive method), `storage-layout` (the bucket and the folders), `system-settings` (the queue names).
+  - The S3 `TextReader` wraps every failure, including SDK exceptions, in an `IOException`, so that it becomes `text unreadable` and does not stop the whole build; `HtmlReport` catches only `IOException`. With a test that proves it: a fake S3 client that throws an SDK exception (not an `IOException`) gives `text unreadable` for that line, and the other lines are written. Expired credentials are the one exception (0020).
+  - The client's failure policy of 0020: the exit status and the message when the HTML cannot be built, `terminate` sent at the end whatever failed except after expired credentials, the loop that waits 20 seconds and goes on to the next round, a response queue that was deleted, and the message and exit status for expired credentials.
+- Depends on decisions: 0001, 0005, 0006, 0007, 0008, 0012, 0018, 0019, 0020.
+- Adds to capabilities: `local-application` (the client's run and its failure policy), `storage-layout` (the key of the input file).
+- Close first: none.
 - Closed by 0020 (the client's failure policy):
   - "What does the client do when building the HTML fails?" (sqs-s3-plumbing)
-  - "Retries on network failures." (Infrastructure): the SDK's `RetryMode.STANDARD`, three attempts in total, set explicitly.
   - "What happens when the local application's credentials expire in the middle of a run." (Infrastructure)
   - "A client that crashed midway — can it resume?" (Local application): no; added to `docs/improvements.md`.
-- Closed by 0006:
-  - "Global namespace versus Account Regional namespace for the S3 bucket." (Infrastructure): Global.
+- Implements the answers recorded in the `sqs-s3-plumbing` proposal: 0006 ("The key of the input file", Q9), 0012 ("A done message of another task", Q8), 0020 ("Expired credentials while the texts are read", Q5; "`terminate` after any failure", Q6; "A response queue that no longer exists", Q7; "A summary file that does not exist", Q10).
 
-## 5. worker-loop
+## 6. worker-loop
 
 - Includes: the full worker loop against real SQS and S3, run locally.
 - Depends on decisions: 0001, 0007, 0008.
 - Adds to capabilities: `worker`.
 - Close first: none.
 
-## 6. manager-core
+## 7. manager-core
 
 - Includes: receiving tasks only when the manager has free capacity; splitting a task into image tasks; collecting results by line number; building the summary file; sending the done message. Run locally.
 - Depends on decisions: 0001, 0003, 0005, 0006, 0007, 0017.
@@ -77,14 +96,14 @@ Every change writes its requirements into these specs (`openspec/specs/<capabili
   - "Which threads, and what is the role of each one?" (Manager)
   - "Blank lines and a final line break in the input file" (manager-core), together with an input file with no links (0019).
 
-## 7. local-integration
+## 8. local-integration
 
 - Includes: all three components together on one machine; two clients in parallel.
 - Depends on decisions: none listed.
 - Adds to capabilities: none expected; it verifies the existing ones together. A gap that it finds is added to the capability it belongs to.
 - Close first: none.
 
-## 8. ec2-deployment
+## 9. ec2-deployment
 
 - Includes: tags and heartbeat; launching managers and workers; the global instance cap and the per-manager worker cap; user-data; JARs in S3; our own machine image (AMI) with Java 17; shutdown from inside set to terminate.
 - Depends on decisions: 0002, 0003, 0009, 0010, 0014.
@@ -92,7 +111,7 @@ Every change writes its requirements into these specs (`openspec/specs/<capabili
 - Close first:
   - "The source of `eng.traineddata` for the worker: in the machine image, or downloaded from S3 on every startup. And which version: `tessdata`, `tessdata_fast` or `tessdata_best` (on Windows `tessdata` was tested, on Linux the file from the Ubuntu package; the two gave different texts, `docs/experiments/ocr-comparison.md`)." (Worker)
 
-## 9. scaling-and-lifecycle
+## 10. scaling-and-lifecycle
 
 - Includes: scale-down with hysteresis; manager shutdown with no clients; `terminate` via tags and message; recovery from a manager crash; a worker that terminates itself; the client's safety net.
 - Depends on decisions: 0003, 0008.
@@ -101,7 +120,7 @@ Every change writes its requirements into these specs (`openspec/specs/<capabili
   - "The hysteresis values — threshold, time and margin." (Parameters)
   - "How often the client's safety net checks." (Parameters)
 
-## 10. cleanup-script
+## 11. cleanup-script
 
 - Includes: cleanup at the end of a session — instances, queues and S3. Also run between versions, before uploading new JARs, so that components of different versions never run together (0012).
 - Depends on decisions: 0008, 0012.
@@ -109,7 +128,7 @@ Every change writes its requirements into these specs (`openspec/specs/<capabili
 - Close first:
   - "What exactly the cleanup script does." (Infrastructure)
 
-## 11. readme-and-measurement
+## 12. readme-and-measurement
 
 - Includes: the README with all mandatory sections; a run on the sample input file with timing; the improvements from `docs/improvements.md`. In addition, two README sections:
   - "OCR library choice": what was tested, how, the results from Windows and from Linux, and why bytedeco was chosen (`docs/experiments/ocr-comparison.md`, 0010).
