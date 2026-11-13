@@ -33,3 +33,6 @@ out/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# ---- Not part of the project (VSCode extension output) ----
+.github/modernize/

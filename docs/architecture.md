@@ -132,6 +132,8 @@ Does:
 ### Shared module (`common`)
 
 - Holds the message classes used by all components (0005, 0009).
+- Messages: the sealed interface `Message` and the records `NewTask`, `ImageTask`, `OcrResult`, `Done`, `Terminate`, with `S3Location`; `MessageCodec` encodes and decodes them as JSON (0005, 0011); `DecodeFailure` builds the log line for a message that fails to decode (0012).
+- Settings: the record `Settings` (six non-secret settings, validated on creation, with the per-manager worker cap derived from the global instance cap, 0003) and `SettingsLoader`, which reads them from a file (local application) or from `key=value` arguments (manager and worker) and turns them back into arguments (0011).
 
 ## Part 2 — Full run of one client, step by step
 

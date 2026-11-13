@@ -49,44 +49,47 @@ Applies to every queue: long polling of 20 seconds on every receive (0007). A me
 
 ## Part 2 — Message types
 
-Applies to every message: the message body is JSON, with a field that states the message type. The message classes are in a shared module used by all components (0005).
+Applies to every message: the message body is JSON, with a field that states the message type. The message classes are in a shared module used by all components (0005). A body with a field that its type does not define is rejected, so every component must come from the same build. Task IDs and client IDs are UUIDs in the standard string form.
 
 ### New task
 
 - Queue: shared input queue.
 - Sender: client.
 - Receiver: a manager.
+- Wire name (the `type` value): `new-task`.
 - Fields:
-  - type
-  - task ID
-  - S3 location of the input file
-  - queue URL of the client's response queue
-  - worker-files-n
-  - manager-clients-n
+  - type (`type`)
+  - task ID (`taskId`)
+  - S3 location of the input file (`inputFile`: `{bucket, key}`)
+  - queue URL of the client's response queue (`responseQueueUrl`)
+  - worker-files-n (`workerFilesN`)
+  - manager-clients-n (`managerClientsN`)
 
 ### Image task
 
 - Queue: the manager's worker queue.
 - Sender: manager.
 - Receiver: a worker of that manager.
+- Wire name (the `type` value): `image-task`.
 - Fields:
-  - type
-  - task ID
-  - line number in the input file
-  - link to the image
+  - type (`type`)
+  - task ID (`taskId`)
+  - line number in the input file (`lineNumber`)
+  - link to the image (`link`)
 
 ### OCR result
 
 - Queue: the manager's results queue.
 - Sender: worker.
 - Receiver: the manager.
+- Wire name (the `type` value): `ocr-result`.
 - Fields:
-  - type
-  - task ID
-  - line number
-  - link
-  - success or error
-  - S3 location of the text, or error description
+  - type (`type`)
+  - task ID (`taskId`)
+  - line number (`lineNumber`)
+  - link (`link`)
+  - success or error (`success`, true or false)
+  - S3 location of the text (`textLocation`: `{bucket, key}`, only on success), or error description (`errorDescription`, only on error); the field that does not apply is not written
 - Sent with an error only for a permanent error or after 3 receives; on a transient error the worker sends nothing (0007).
 
 ### Done
@@ -94,18 +97,20 @@ Applies to every message: the message body is JSON, with a field that states the
 - Queue: the client's response queue.
 - Sender: manager.
 - Receiver: client.
+- Wire name (the `type` value): `done`.
 - Fields:
-  - type
-  - task ID
-  - S3 location of the summary file
+  - type (`type`)
+  - task ID (`taskId`)
+  - S3 location of the summary file (`summaryFile`: `{bucket, key}`)
 
 ### `terminate`
 
 - Queue: shared input queue (0008: with a shared input queue, the message reaches only one manager).
 - Sender: client.
 - Receiver: a manager.
+- Wire name (the `type` value): `terminate`.
 - Fields:
-  - type
-  - client ID
+  - type (`type`)
+  - client ID (`clientId`)
 - Handling: a manager that receives a `terminate` message that was sent before its instance was launched deletes the message and ignores it. The comparison is between the send time of the message in SQS and the launch time of the instance in EC2, both by the AWS clock. A `terminate` message that was sent after the launch starts the manager's shutdown, and the manager deletes it after it has started the shutdown (0008).
 - Kept only because the assignment defines that the client sends a termination message to the manager (assignment p. 2); the "marked for shutdown" tag alone already reaches every manager (0008).

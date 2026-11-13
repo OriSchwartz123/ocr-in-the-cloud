@@ -1,7 +1,22 @@
-# Copy to config/app.properties (git-ignored) and fill in.
+# Copy to config/app.properties (git-ignored) and fill in every value.
 # NON-SECRET settings only. Credentials never go here.
+# The values may contain only letters, digits and the characters . _ : / -
+
+# The one AWS region of the system. Allowed: us-east-1 or us-west-2.
 aws.region=
+
+# The name of the system's S3 bucket.
 s3.bucket=
+
+# The ID of the machine image (AMI) for the manager and the workers.
 ami.id=
-instance.type=
-# Queue names: fill once the number of queues is decided (docs/decisions/)
+
+# The EC2 instance type of a manager.
+manager.instance.type=
+
+# The EC2 instance type of a worker.
+worker.instance.type=
+
+# The global instance cap: at most this many instances at the same time. An integer from 4 to 19.
+# (Each manager may run at most this number minus 3 workers.)
+instances.global.cap=
