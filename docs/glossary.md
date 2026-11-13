@@ -149,6 +149,9 @@ Maps each Hebrew term used in the design discussions to the single English term 
 - שגיאה → error
 - שגיאת זיכרון → out-of-memory error
 - תיאור השגיאה → error description
+- שגיאה קבועה → permanent error
+- שגיאה זמנית → transient error
+- שגיאה סופית → final error result
 - כשל → failure
 - נקודת כשל יחידה → single point of failure
 - ניסיון חוזר → retry

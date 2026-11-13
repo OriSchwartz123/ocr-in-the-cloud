@@ -23,7 +23,7 @@ Questions that are still open. A change in OpenSpec states which item here it cl
 ## Worker
 
 - Which OCR library?
-- Error classification — an error of the image versus an error of the worker.
+- Error classification — the exact list of permanent errors and transient errors, to be set according to the OCR experiment (the handling of each type is decided in 0007). Also: how an exception that is not on either list is treated.
 - How many images in parallel, and on which instance type?
 - A worker that is stuck and not dead.
 

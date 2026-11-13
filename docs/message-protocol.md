@@ -22,7 +22,8 @@ Applies to every queue: long polling of 20 seconds on every receive (0007).
 - Created by: the manager, when it starts up, before it launches workers (0001).
 - Written by: the manager — image task messages (0005).
 - Read by: the workers of that manager (0001).
-- Messages deleted by: the worker, only after it has uploaded the text to S3 and sent the result; or after it has sent the "failed after 3 attempts" error result when the receive count is greater than 3 (0007).
+- Messages deleted by: the worker, only after it has uploaded the text to S3 and sent the result; after it has sent an error result for a permanent error; or after it has sent the "failed after 3 attempts" error result when the receive count is greater than 3 (0007).
+- Messages released by: the worker, on a transient error — it does not send a result and does not delete the message, and sets its visibility timeout to 0 so that it returns to the queue immediately (0007).
 - Queue deleted by: the manager when it shuts down; a worker that discovers its manager is dead; or the cleanup script (0001, 0008).
 - Visibility timeout: 60 seconds; the worker extends it every 20 seconds during processing. The final value will be set after measuring the OCR time per image (0007).
 
@@ -86,6 +87,7 @@ Applies to every message: the message body is JSON, with a field that states the
   - link
   - success or error
   - S3 location of the text, or error description
+- Sent with an error only for a permanent error or after 3 receives; on a transient error the worker sends nothing (0007).
 
 ### Done
 
