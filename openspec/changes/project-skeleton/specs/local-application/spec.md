@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines the command-line arguments of the local application, as given in the assignment's run command, and how they are validated before the local application does any work.
+Defines the behavior of the local application (the client): its command-line arguments and their validation, and, as later changes add them, how it submits a task, waits for its done message and builds the HTML output.
 
 ## ADDED Requirements
 

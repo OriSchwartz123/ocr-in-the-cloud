@@ -22,7 +22,7 @@ No product code exists yet. Every later change in `docs/roadmap.md` needs a buil
 
 - `message-protocol`: the message types exchanged between the components, their fields, and how each message is encoded to and decoded from a JSON message body.
 - `system-settings`: the non-secret settings of the system, where each component reads them from, and how they are validated.
-- `local-application-cli`: the command-line arguments of the local application and how they are validated.
+- `local-application`: the behavior of the local application. This change adds its command-line arguments and how they are validated; later changes add to the same capability.
 - `build-and-packaging`: how the project is built and which runnable JARs it produces.
 
 ### Modified Capabilities

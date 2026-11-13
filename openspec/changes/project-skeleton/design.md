@@ -121,7 +121,7 @@ Alternatives:
 
 - `dsp.ocr.localapp.LocalApplication`, `dsp.ocr.manager.Manager`, `dsp.ocr.worker.Worker`, each with `main`.
 - Each `main` calls `run(String[] args)`, which returns an exit status, and then calls `System.exit` with it. Tests call `run` directly, without ending the test process.
-- The local application: parses its arguments into a `LocalAppArguments` record (the `local-application-cli` spec), then loads the settings from the file, logs the arguments and the settings, and returns 0. The manager and the worker: load the settings from their arguments, log them, and return 0. In this change nothing else happens; the later changes add the work after these steps.
+- The local application: parses its arguments into a `LocalAppArguments` record (the `local-application` spec), then loads the settings from the file, logs the arguments and the settings, and returns 0. The manager and the worker: load the settings from their arguments, log them, and return 0. In this change nothing else happens; the later changes add the work after these steps.
 - Exit status 0 on success and 1 on any argument or settings error. The error is printed on stderr; for argument errors the usage line is printed too.
 - `slf4j-simple` is configured in `simplelogger.properties` in each runnable module: date and time on every line, and the thread name. The thread name matters once the manager and the worker have several threads.
 
