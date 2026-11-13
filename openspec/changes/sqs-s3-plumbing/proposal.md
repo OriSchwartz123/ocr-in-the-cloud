@@ -9,7 +9,7 @@ No component talks to AWS yet. The client, the manager and the worker will all s
 - In `common`, the AWS clients:
   - One place that creates the SQS and S3 clients of every component.
   - The region comes from the settings (0009).
-  - The credentials come from one source per component (0009, "The source of the credentials in the code"): the credentials file for the client and the tests, and `LabInstanceProfile` for the manager and the worker.
+  - The credentials come from one source per component (0009, "The source of the credentials in the code"): the credentials file for the client and the tests; for the manager and the worker, `LabInstanceProfile` by default, or the credentials file when they are run locally. The startup argument that chooses between the two (`credentials`) is added to the manager and the worker in `worker-loop` and `manager-core`.
   - The retry strategy `RetryMode.STANDARD` is set explicitly for every component (0020, "The retry strategy of every component").
 - In `common`, the queues:
   - The queue names, with the fixed prefix `dsp-ocr` (0001, "The names of the queues").
@@ -73,7 +73,7 @@ None. Every requirement fits a capability that already exists.
   - Q5–Q10 are about the client, so `client-aws-wiring` implements them (`docs/roadmap.md`, item 5). This change implements Q2, Q3 and Q4, and the recognition of a missing queue that Q7 needs.
   - The process questions, Q1 and Q11–Q13, are recorded below as P1–P4.
 - Closes in `docs/open-questions.md`, when its check is done: "The error code that SQS and S3 return for expired credentials" (Verify in the lab or in the documentation).
-- Added to `docs/open-questions.md` (worker-loop): how the manager and the worker are run locally against the real SQS and S3, since by Q3 they take credentials only from `LabInstanceProfile`. This change is not affected: its AWS tests run with the source of the client.
+- How the manager and the worker are run locally against the real SQS and S3, since by Q3 they would take credentials only from `LabInstanceProfile`: raised as an open question after Q3, and decided in 0009 ("The source of the credentials in the code"): a startup argument `credentials`, `instance` by default or `profile` for a local run. This change is not affected: its AWS tests run with the source of the client.
 - No open question is left in this change.
 - Points where `code-examples/` conflicts with a decision. The decision is followed in each one (design D8):
   - The bucket's location constraint, which fails in `us-east-1`.
@@ -146,7 +146,7 @@ None. Every requirement fits a capability that already exists.
   - The key of the input file (0006, Q9).
 - EC2 and tags: no call to EC2. These belong to `ec2-deployment` and `scaling-and-lifecycle`.
 - The worker queue and the results queue, the heartbeats that extend the visibility timeout, and the use of the receive method in the loops of the manager and the worker. They belong to `worker-loop` and `manager-core`. This change provides the methods and tests them on their own.
-- How the manager and the worker are run locally against AWS (`docs/open-questions.md`, worker-loop).
+- Reading the `credentials` argument of the manager and the worker (0009). It belongs to `worker-loop` and `manager-core`.
 - The send time of a message, needed for the rule about `terminate` in 0008. It belongs to `manager-core`.
 - Sending and receiving several messages in one call (`docs/improvements.md`).
 - The other items under "Verify in the lab or in the documentation": the size limit of an SQS message, and a limit on the number of queues.

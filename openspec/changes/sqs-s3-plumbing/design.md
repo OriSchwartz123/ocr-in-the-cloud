@@ -58,8 +58,8 @@ Options considered and rejected:
 - Credentials, one source per component (0009, "The source of the credentials in the code"):
   - `CREDENTIALS_FILE` → `ProfileCredentialsProvider.create()`. This reads the standard credentials file, with the profile `default` unless `AWS_PROFILE` names another one.
   - `INSTANCE_PROFILE` → `InstanceProfileCredentialsProvider.create()`.
-  - The local application and the AWS tests use the first; the manager and the worker the second.
-  - There is no chain. A missing source fails at the first call, with the SDK's error.
+  - The local application and the AWS tests always use the first. The manager and the worker use the second by default, and the first with `credentials=profile` when they are run locally (0009). Reading that argument is added in `worker-loop` and `manager-core`; this change only takes the source as a parameter.
+  - There is no chain. A missing source fails at the first call, with the SDK's error, which names the provider. The component turns it into its own clear message.
 - Retries (0020, "The retry strategy of every component"): `.overrideConfiguration(o -> o.retryStrategy(RetryMode.STANDARD))`, for every component, with no number of attempts, so the default of `standard` applies: three in total.
 - Tests: a package-private overload takes the same settings and a function that changes the builder. It is used only by the test that counts attempts (D9), with an endpoint on the local computer and `AnonymousCredentialsProvider`. No key is ever written, not even a made-up one.
 - Options considered and rejected:
@@ -244,7 +244,7 @@ The shared code has no policy of its own. It throws, and the caller decides. Wha
 - [The JARs grow: `sqs`, `s3`, and their HTTP clients, Apache and Netty, are in all three] → about 10–15 MB more per JAR, which is acceptable. Netty is not used by the synchronous clients. Leaving it out is possible later, but needs its own test that the JARs still run.
 - [A new queue is not ready for a moment after it is created] → a failure is retried by the SDK. The AWS test sends at once after the create, and so shows whether this happens.
 - [ListQueues still shows a queue that was just deleted] → the leftovers check repeats for up to 90 seconds (D10).
-- [The manager and the worker cannot use `INSTANCE_PROFILE` on a local computer] → not used in this change. It is an open question to decide before `worker-loop` (`docs/open-questions.md`).
+- [The manager or the worker started on EC2 with `credentials=profile` by mistake] → user-data never passes the argument (0009), so the default, `INSTANCE_PROFILE`, applies there. If it were passed, the first call would fail at once, because an instance has no credentials file.
 
 ## Migration Plan
 
