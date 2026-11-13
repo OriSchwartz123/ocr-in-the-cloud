@@ -36,6 +36,14 @@ class SettingsLoaderTest {
     }
 
     @Test
+    void fileWithOcrTessdataIsRejectedAsUnknownKey() throws IOException {
+        Path file = writeValidFile();
+        Files.writeString(file, "ocr.tessdata=/opt/tessdata\n", StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.APPEND);
+        SettingsException e = assertThrows(SettingsException.class, () -> SettingsLoader.fromFile(file));
+        assertTrue(e.getMessage().contains("ocr.tessdata"), e.getMessage());
+    }
+
+    @Test
     void missingFileSaysToCopyTheExample() {
         SettingsException e = assertThrows(SettingsException.class, () -> SettingsLoader.fromFile(dir.resolve("none.properties")));
         assertTrue(e.getMessage().contains("config/app.properties.example"), e.getMessage());

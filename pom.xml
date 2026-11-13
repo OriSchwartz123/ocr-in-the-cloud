@@ -29,6 +29,11 @@
         <jackson.version>2.23.0</jackson.version>
         <junit.version>6.1.3</junit.version>
         <slf4j.version>2.0.20</slf4j.version>
+
+        <!-- OCR: Tesseract through bytedeco (0010). Versions as in the spike. -->
+        <bytedeco.version>1.5.14</bytedeco.version>
+        <bytedeco.tesseract.version>5.5.3-1.5.14</bytedeco.tesseract.version>
+        <bytedeco.leptonica.version>1.87.0-1.5.14</bytedeco.leptonica.version>
     </properties>
 
     <dependencyManagement>
@@ -68,6 +73,58 @@
                 <groupId>dsp.ocr</groupId>
                 <artifactId>common</artifactId>
                 <version>${project.version}</version>
+            </dependency>
+            <!-- bytedeco: Java classes (no classifier) and native libraries for the two platforms of 0010 only. -->
+            <dependency>
+                <groupId>org.bytedeco</groupId>
+                <artifactId>javacpp</artifactId>
+                <version>${bytedeco.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.bytedeco</groupId>
+                <artifactId>javacpp</artifactId>
+                <version>${bytedeco.version}</version>
+                <classifier>windows-x86_64</classifier>
+            </dependency>
+            <dependency>
+                <groupId>org.bytedeco</groupId>
+                <artifactId>javacpp</artifactId>
+                <version>${bytedeco.version}</version>
+                <classifier>linux-x86_64</classifier>
+            </dependency>
+            <dependency>
+                <groupId>org.bytedeco</groupId>
+                <artifactId>leptonica</artifactId>
+                <version>${bytedeco.leptonica.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.bytedeco</groupId>
+                <artifactId>leptonica</artifactId>
+                <version>${bytedeco.leptonica.version}</version>
+                <classifier>windows-x86_64</classifier>
+            </dependency>
+            <dependency>
+                <groupId>org.bytedeco</groupId>
+                <artifactId>leptonica</artifactId>
+                <version>${bytedeco.leptonica.version}</version>
+                <classifier>linux-x86_64</classifier>
+            </dependency>
+            <dependency>
+                <groupId>org.bytedeco</groupId>
+                <artifactId>tesseract</artifactId>
+                <version>${bytedeco.tesseract.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.bytedeco</groupId>
+                <artifactId>tesseract</artifactId>
+                <version>${bytedeco.tesseract.version}</version>
+                <classifier>windows-x86_64</classifier>
+            </dependency>
+            <dependency>
+                <groupId>org.bytedeco</groupId>
+                <artifactId>tesseract</artifactId>
+                <version>${bytedeco.tesseract.version}</version>
+                <classifier>linux-x86_64</classifier>
             </dependency>
         </dependencies>
     </dependencyManagement>

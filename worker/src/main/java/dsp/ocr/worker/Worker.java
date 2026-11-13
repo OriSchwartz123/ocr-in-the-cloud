@@ -1,9 +1,9 @@
 package dsp.ocr.worker;
 
-import dsp.ocr.common.Settings;
 import dsp.ocr.common.SettingsException;
-import dsp.ocr.common.SettingsLoader;
 import java.io.PrintStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -18,16 +18,30 @@ public final class Worker {
         System.exit(run(args, System.err));
     }
 
-    /** Returns the exit status: 0 on success, 1 on a settings error. Tests call this directly. */
+    /** Returns the exit status: 0 on success, 1 on a settings or OCR initialization error. Tests call this directly. */
     static int run(String[] args, PrintStream err) {
-        Settings settings;
+        WorkerArguments arguments;
         try {
-            settings = SettingsLoader.fromArguments(args);
+            arguments = WorkerArguments.parse(args);
         } catch (SettingsException e) {
             err.println("Settings error: " + e.getMessage());
             return 1;
         }
-        LOG.info("settings: {}", settings);
+        LOG.info("settings: {}, ocr.tessdata: {}", arguments.settings(), arguments.tessdata());
+
+        Path data = arguments.tessdata().resolve("eng.traineddata");
+        if (!Files.isRegularFile(data)) {
+            err.println("OCR error: eng.traineddata not found in the folder " + arguments.tessdata() + " (ocr.tessdata)");
+            return 1;
+        }
+        // The engine is created once at startup, so a broken installation fails here and not on every image.
+        // The loop that uses it is added in worker-loop.
+        try (TesseractEngine engine = new TesseractEngine(arguments.tessdata())) {
+            LOG.info("OCR engine initialized ({} Init call)", engine.initCalls());
+        } catch (RuntimeException | LinkageError e) {
+            err.println("OCR error: " + e.getMessage());
+            return 1;
+        }
         return 0;
     }
 }

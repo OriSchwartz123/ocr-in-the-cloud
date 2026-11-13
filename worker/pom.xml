@@ -15,6 +15,42 @@
             <groupId>dsp.ocr</groupId>
             <artifactId>common</artifactId>
         </dependency>
+        <!-- OCR (0010): Java classes; they bring leptonica and javacpp transitively. -->
+        <dependency>
+            <groupId>org.bytedeco</groupId>
+            <artifactId>tesseract</artifactId>
+        </dependency>
+        <!-- Native libraries, for windows-x86_64 and linux-x86_64 only (not "-platform", which brings every platform). -->
+        <dependency>
+            <groupId>org.bytedeco</groupId>
+            <artifactId>tesseract</artifactId>
+            <classifier>windows-x86_64</classifier>
+        </dependency>
+        <dependency>
+            <groupId>org.bytedeco</groupId>
+            <artifactId>tesseract</artifactId>
+            <classifier>linux-x86_64</classifier>
+        </dependency>
+        <dependency>
+            <groupId>org.bytedeco</groupId>
+            <artifactId>leptonica</artifactId>
+            <classifier>windows-x86_64</classifier>
+        </dependency>
+        <dependency>
+            <groupId>org.bytedeco</groupId>
+            <artifactId>leptonica</artifactId>
+            <classifier>linux-x86_64</classifier>
+        </dependency>
+        <dependency>
+            <groupId>org.bytedeco</groupId>
+            <artifactId>javacpp</artifactId>
+            <classifier>windows-x86_64</classifier>
+        </dependency>
+        <dependency>
+            <groupId>org.bytedeco</groupId>
+            <artifactId>javacpp</artifactId>
+            <classifier>linux-x86_64</classifier>
+        </dependency>
         <!-- The logging provider is chosen by the runnable modules only, never by the library "common". -->
         <dependency>
             <groupId>org.slf4j</groupId>
@@ -32,6 +68,16 @@
         <!-- Output: target/worker.jar -->
         <finalName>worker</finalName>
         <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <systemPropertyVariables>
+                        <!-- tessdata/ at the repository root, whatever the working directory is (design D6, 0014). -->
+                        <tessdata.repo.dir>${project.basedir}/../tessdata</tessdata.repo.dir>
+                    </systemPropertyVariables>
+                </configuration>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-shade-plugin</artifactId>
