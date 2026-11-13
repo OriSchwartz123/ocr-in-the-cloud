@@ -18,6 +18,7 @@ SQS delivers messages at-least-once, and a message that was not deleted returns 
 - A regular exception on an image: the worker recovers and continues to the next message (assignment p. 3). What it does with the message depends on the type of the error:
   - Permanent error (for example: a link that does not exist, no permission, the file is not an image, OCR failed on the content): the worker sends an error result with a short description, and deletes the message.
   - Transient error (for example: a timeout, a lost connection, a server error): the worker does not send a result and does not delete the message, and releases it immediately by setting its visibility timeout to 0. After 3 receives, the existing receive count check sends the final error result "failed after 3 attempts".
+- An exception that is on neither list is treated as a transient error.
 - The exact list of errors of each type is still open, and will be set according to the OCR experiment.
 
 ## Why
@@ -29,6 +30,7 @@ SQS delivers messages at-least-once, and a message that was not deleted returns 
 - Receive count: an image that crashes the process would kill workers one after another, and the task would not finish. The assignment requires every image to appear in the output.
 - An error result is never sent without deleting the message: the manager would record the line as finished, and a retry that succeeds would arrive after the summary file has already been sent.
 - Error type: permanent errors finish immediately, and transient errors get another chance. Releasing with a visibility timeout of 0 lets the retry start right away instead of after the timeout.
+- Unknown exception as transient: treating a permanent error as transient by mistake costs two unnecessary attempts; treating a transient error as permanent by mistake loses a result that could have succeeded. The receive count guarantees that it ends after 3 attempts.
 
 ## Options considered and rejected
 
