@@ -38,6 +38,10 @@ final class SummaryReader {
             } catch (MessageFormatException e) {
                 throw new SummaryException("summary file line " + fileLine + ": " + e.getMessage(), e);
             }
+            requireWritable(fileLine, "link", line.link());
+            if (!line.success()) {
+                requireWritable(fileLine, "error description", line.errorDescription());
+            }
             if (line.lineNumber() <= previousNumber) {
                 throw new SummaryException("summary file line " + fileLine + ": line number " + line.lineNumber()
                         + " is not greater than the line number " + previousNumber + " before it");
@@ -46,5 +50,18 @@ final class SummaryReader {
             lines.add(line);
         }
         return lines;
+    }
+
+    /**
+     * The output file is written in UTF-8, and its writer refuses a string with an unpaired surrogate. Testing it here
+     * finds the problem before anything is written, as a broken summary, with the line of the file. canEncode is the
+     * same test the writer applies, and a valid pair is accepted (design D2).
+     */
+    private static void requireWritable(int fileLine, String field, String text) {
+        // A new encoder each time: an encoder is not thread-safe.
+        if (!Html.CHARSET.newEncoder().canEncode(text)) {
+            throw new SummaryException("summary file line " + fileLine + ": the " + field
+                    + " cannot be written as " + Html.CHARSET.name() + " (an unpaired surrogate)");
+        }
     }
 }

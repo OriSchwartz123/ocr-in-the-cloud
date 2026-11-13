@@ -92,4 +92,49 @@ class SummaryReaderTest {
         // The client does not know which line numbers to expect (design Non-Goals).
         assertEquals(2, read(L1 + "\n" + L3).size());
     }
+
+    @Test
+    void lineThatIsTheJsonValueNullIsASummaryExceptionWithItsLine() {
+        String message = errorFor(L1 + "\nnull\n" + L3);
+        assertTrue(message.startsWith("summary file line 2: "), message);
+    }
+
+    @Test
+    void lineThatIsNotAnObjectIsASummaryExceptionWithItsLine() {
+        for (String value : new String[] {"[]", "123", "\"x\"", "true"}) {
+            assertTrue(errorFor(L1 + "\n" + value + "\n").startsWith("summary file line 2: "), value);
+        }
+    }
+
+    private static String failedLine(int n, String link, String description) {
+        return "{\"lineNumber\":" + n + ",\"link\":\"" + link + "\",\"success\":false,"
+                + "\"errorDescription\":\"" + description + "\"}";
+    }
+
+    @Test
+    void linkWithAnUnpairedHighSurrogateIsRejectedWithItsLineAndField() {
+        String message = errorFor(L1 + "\n" + failedLine(2, "http://x/\\ud800", "e") + "\n");
+        assertTrue(message.startsWith("summary file line 2: "), message);
+        assertTrue(message.contains("the link cannot be written as UTF-8"), message);
+    }
+
+    @Test
+    void linkWithAnUnpairedLowSurrogateIsRejected() {
+        String message = errorFor(L1 + "\n" + failedLine(2, "http://x/\\udc00", "e") + "\n");
+        assertTrue(message.contains("the link cannot be written as UTF-8"), message);
+    }
+
+    @Test
+    void errorDescriptionWithAnUnpairedSurrogateIsRejectedWithItsLineAndField() {
+        String message = errorFor(L1 + "\n" + failedLine(2, "http://x/2", "bad \\ud800") + "\n");
+        assertTrue(message.startsWith("summary file line 2: "), message);
+        assertTrue(message.contains("the error description cannot be written as UTF-8"), message);
+    }
+
+    @Test
+    void validSurrogatePairInLinkAndDescriptionIsAccepted() throws IOException {
+        // U+1F600 as the JSON escape of its surrogate pair.
+        String pair = "\\ud83d\\ude00";
+        assertEquals(2, read(L1 + "\n" + failedLine(2, "http://x/" + pair, "e " + pair) + "\n").size());
+    }
 }

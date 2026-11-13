@@ -55,6 +55,7 @@ Questions that are still open. A change in OpenSpec states which item here it cl
 ## manager-core
 
 - Blank lines and a final line break in the input file: does a blank line get a line number and an image task (and so an error line in the output), or is it skipped; and is the empty "line" after a final line break ignored? `samples/input-example.txt` ends with a line break, so a naive split gives an empty 25th line. Decided together with what happens to an input file with no links (0019).
+- Should a summary line (0017), and the OCR result it is copied from, reject on creation a link or an error description that cannot be written as UTF-8 (an unpaired surrogate), so that the manager can never write such a summary line? `fix-summary-errors` rejects it only when the client reads the summary (`SummaryException`), which does not change 0017's list of validations. Moving the check into the records would add a validation to 0017 and 0005 and change the manager's side too. The only source of such a character is the input file, so the decision is tied to how the manager decodes the input file in `manager-core`: a strict decoding, as in 0018 (invalid bytes are reported and never replaced), would prevent the character from entering at all. To decide in `manager-core`.
 
 ## worker-loop
 

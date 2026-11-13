@@ -28,11 +28,17 @@ public final class MessageCodec {
         if (body == null) {
             throw new MessageFormatException("message body is null");
         }
+        Message message;
         try {
-            return mapper.readValue(body, Message.class);
+            message = mapper.readValue(body, Message.class);
         } catch (JsonProcessingException e) {
             throw formatError(e);
         }
+        // Jackson returns null, and does not throw, for the JSON value null.
+        if (message == null) {
+            throw new MessageFormatException("invalid message: the body is the JSON value null");
+        }
+        return message;
     }
 
     /** Decodes a body that must be of the given type; a valid message of another type fails too. */

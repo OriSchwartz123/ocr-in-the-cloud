@@ -24,11 +24,17 @@ public final class SummaryLineCodec {
         if (line == null) {
             throw new MessageFormatException("summary line is null");
         }
+        SummaryLine decoded;
         try {
-            return mapper.readValue(line, SummaryLine.class);
+            decoded = mapper.readValue(line, SummaryLine.class);
         } catch (JsonProcessingException e) {
             throw formatError(e);
         }
+        // Jackson returns null, and does not throw, for the JSON value null.
+        if (decoded == null) {
+            throw new MessageFormatException("invalid summary line: the line is the JSON value null");
+        }
+        return decoded;
     }
 
     private static MessageFormatException formatError(JsonProcessingException e) {

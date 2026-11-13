@@ -108,4 +108,38 @@ class HtmlOutputTest {
             Files.copy(out, Path.of(keep), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         }
     }
+
+    @Test
+    void summaryWithANullLineWritesNothingAndKeepsAnExistingOutput() throws IOException {
+        Path out = dir.resolve("out.html");
+        Files.writeString(out, "old");
+        String line = new SummaryLineCodec().encode(SummaryLine.error(1, "http://x/1", "HTTP 404"));
+        SummaryException e = assertThrows(SummaryException.class,
+                () -> HtmlOutput.build(reader(line + "\nnull\n"), loc -> java.util.Optional.empty(), out));
+        assertTrue(e.getMessage().startsWith("summary file line 2: "), e.getMessage());
+        assertEquals("old", Files.readString(out));
+        assertEquals(List.of("out.html"), filesInDir());
+    }
+
+    @Test
+    void summaryWithAnUnwritableLinkWritesNothingAndKeepsAnExistingOutput() throws IOException {
+        Path out = dir.resolve("out.html");
+        Files.writeString(out, "old");
+        String line1 = new SummaryLineCodec().encode(SummaryLine.error(1, "http://x/1", "HTTP 404"));
+        String line2 = "{\"lineNumber\":2,\"link\":\"http://x/\\ud800\",\"success\":false,\"errorDescription\":\"e\"}";
+        SummaryException e = assertThrows(SummaryException.class,
+                () -> HtmlOutput.build(reader(line1 + "\n" + line2 + "\n"), loc -> java.util.Optional.empty(), out));
+        assertTrue(e.getMessage().startsWith("summary file line 2: "), e.getMessage());
+        assertEquals("old", Files.readString(out));
+        assertEquals(List.of("out.html"), filesInDir());
+    }
+
+    @Test
+    void summaryWithAnUnwritableLinkCreatesNoOutputAndNoTemporaryFile() throws IOException {
+        Path out = dir.resolve("out.html");
+        String line = "{\"lineNumber\":1,\"link\":\"http://x/\\ud800\",\"success\":false,\"errorDescription\":\"e\"}";
+        assertThrows(SummaryException.class,
+                () -> HtmlOutput.build(reader(line + "\n"), loc -> java.util.Optional.empty(), out));
+        assertEquals(List.of(), filesInDir());
+    }
 }
