@@ -25,8 +25,8 @@ Terms follow `docs/glossary.md`. "Close first" items are quoted from `docs/open-
 
 ## 4. sqs-s3-plumbing
 
-- Includes: creating the bucket and the queues; sending and receiving with long polling; extending the visibility timeout; reading the receive count.
-- Depends on decisions: 0001, 0006, 0007.
+- Includes: creating the bucket and the queues; sending and receiving with long polling; extending the visibility timeout; reading the receive count; the shared receive method that logs and deletes a message that fails to decode, used by every consumer.
+- Depends on decisions: 0001, 0006, 0007, 0012.
 - Close first: none.
 
 ## 5. worker-loop
@@ -65,8 +65,8 @@ Terms follow `docs/glossary.md`. "Close first" items are quoted from `docs/open-
 
 ## 10. cleanup-script
 
-- Includes: cleanup at the end of a session — instances, queues and S3.
-- Depends on decisions: 0008.
+- Includes: cleanup at the end of a session — instances, queues and S3. Also run between versions, before uploading new JARs, so that components of different versions never run together (0012).
+- Depends on decisions: 0008, 0012.
 - Close first:
   - "What exactly the cleanup script does." (Infrastructure)
 

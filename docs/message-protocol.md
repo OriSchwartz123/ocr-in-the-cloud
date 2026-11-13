@@ -2,7 +2,7 @@
 
 The queues and messages of the system, as decided in `docs/decisions/`. Terms follow `docs/glossary.md`.
 
-Applies to every queue: long polling of 20 seconds on every receive (0007).
+Applies to every queue: long polling of 20 seconds on every receive (0007). A message that fails to decode, or whose type the queue does not carry, is logged and deleted by its consumer on its first receive, and nothing is sent for it (0012).
 
 ## Part 1 — Queues
 
