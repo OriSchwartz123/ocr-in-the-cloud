@@ -19,10 +19,14 @@ Managers start up and shut down dynamically. The `terminate` in the assignment i
   - The procedure, the same for all three triggers:
     1. Marks "shutting-down" in its tag.
     2. Stops receiving from the shared input queue.
-    3. Finishes the tasks it has already received, and sends their responses (assignment p. 2). In a shutdown because of no clients there are no such tasks, so this step is empty.
-    4. Terminates its workers.
-    5. Deletes its worker queue and results queue (not the clients' response queues).
-    6. Terminates itself.
+    3. Finishes the tasks it has already received, in the order of the assignment (assignment p. 2):
+       1. Waits until all the results of the tasks it has received have arrived.
+       2. Terminates its workers.
+       3. Builds the summary files and sends the responses.
+
+       In a shutdown because of no clients there are no such tasks, so steps 3.1 and 3.3 are empty.
+    4. Deletes its worker queue and results queue (not the clients' response queues).
+    5. Terminates itself.
   - After the shutdown: tasks that are still in the shared input queue wait there. If no live manager is left, the safety net of their clients launches a new manager. After `terminate`, a new client can also launch a new manager, as usual.
 - A manager that receives a `terminate` message that was sent before its instance was launched deletes the message and ignores it. The comparison is between the send time of the message in SQS and the launch time of the instance in EC2, and both are by the AWS clock.
 - Manager crash: the task message stops being extended, returns to the shared queue, and another manager takes it. Work that the dead manager has already done is lost.
@@ -34,6 +38,7 @@ Managers start up and shut down dynamically. The `terminate` in the assignment i
 ## Why
 
 - Shutdown with a shared input queue: a manager that stops receiving does not lose tasks — they stay in the queue for another manager.
+- Terminating the workers before building the summary files and sending the responses: after all the results have arrived the workers are no longer needed, and the summary and the sending are work of the manager alone. This way the workers do not run for nothing, and this is the order in the assignment (assignment p. 2).
 - `terminate` via tags: with a shared input queue, the message reaches only one manager. Tags reach everyone without an additional queue.
 - The tag alone is enough to reach all the managers. The `terminate` message to the shared input queue is kept only because the assignment defines that the client sends a termination message to the manager (assignment p. 2). Without that requirement, we would give it up, and with it the rule of send time versus launch time.
 - Ignoring a `terminate` message sent before the instance was launched: after `terminate`, all the managers shut down thanks to the tag, and the message itself may remain in the shared queue; without this rule, a new manager that starts up later would shut itself down immediately.

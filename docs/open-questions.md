@@ -35,6 +35,7 @@ Questions that are still open. A change in OpenSpec states which item here it cl
 ## Parameters
 
 - The hysteresis values — threshold, time and margin.
+- How long a manager stays with no clients before it shuts down. The same idea as the hysteresis: do not shut down immediately, because a new client may arrive a moment later.
 - How often the client's safety net checks.
 - The final visibility timeout value for the worker queue, after measurement.
 

@@ -75,10 +75,12 @@ What triggers it:
 The procedure, the same for all three triggers:
 1. Marks "shutting-down" in its tag. (0002, 0008)
 2. Stops receiving from the shared input queue. Why: a task it does not receive stays in the queue for another manager, so no task is lost. (0008)
-3. Finishes the tasks it has already received, and sends their done messages (assignment p. 2). In a shutdown because of no clients there are no such tasks, so this step is empty. (0008)
-4. Terminates its workers. (0008)
-5. Deletes its worker queue and results queue. (0001, 0008)
-6. Terminates itself; shutdown from inside terminates the instance and does not only stop it. (0008)
+3. Finishes the tasks it has already received, in the order of the assignment (assignment p. 2). In a shutdown because of no clients there are no such tasks, so steps 3.1 and 3.3 are empty. (0008)
+   1. Waits until all the results of the tasks it has received have arrived. (0008)
+   2. Terminates its workers. Why before the summary: after all the results have arrived the workers are no longer needed, and the summary and the sending are work of the manager alone, so the workers do not run for nothing. (0008)
+   3. Builds the summary files and sends the done messages. (0006, 0008)
+4. Deletes its worker queue and results queue. (0001, 0008)
+5. Terminates itself; shutdown from inside terminates the instance and does not only stop it. (0008)
 
 After the shutdown: tasks that are still in the shared input queue wait there. If no live manager is left, the safety net of their clients launches a new manager. (0008)
 
@@ -160,7 +162,7 @@ Does:
 25. The client downloads the summary file and the texts, and builds the HTML in the format of `samples/output-example.html`, escaping every text. The line of an image that failed is the image link from the input file and a short description of the exception. (0006)
 26. Only after it has downloaded the summary file and built the HTML, the client deletes the done message, and only then deletes its response queue. It also deletes its task folder from S3. (0001, 0006, 0007)
 27. If `terminate` was given, the client sends a `terminate` message and tags all manager instances as "marked for shutdown". (0008)
-28. The manager shuts down: because of no clients, when it has had no clients over a sustained period; or because of `terminate`, when it sees "marked for shutdown" in its tag or receives a `terminate` message that was sent after its instance was launched (that message it deletes after it has started the shutdown). In both kinds the procedure is the same: it marks "shutting-down" in its tag, stops receiving from the input queue, finishes the tasks it has already received and sends their done messages (none, in a shutdown because of no clients), terminates its workers, deletes its worker queue and results queue, and terminates itself. A manager that receives a `terminate` message that was sent before its instance was launched deletes the message and ignores it; the comparison is between the send time of the message in SQS and the launch time of the instance in EC2, both by the AWS clock. (0008)
+28. The manager shuts down: because of no clients, when it has had no clients over a sustained period; or because of `terminate`, when it sees "marked for shutdown" in its tag or receives a `terminate` message that was sent after its instance was launched (that message it deletes after it has started the shutdown). In both kinds the procedure is the same: it marks "shutting-down" in its tag, stops receiving from the input queue, waits until all the results of the tasks it has already received have arrived, terminates its workers, builds the summary files and sends the done messages (in a shutdown because of no clients there are no such tasks, so there is nothing to wait for, build or send), deletes its worker queue and results queue, and terminates itself. A manager that receives a `terminate` message that was sent before its instance was launched deletes the message and ignores it; the comparison is between the send time of the message in SQS and the launch time of the instance in EC2, both by the AWS clock. (0008)
 29. At the end of the session, the cleanup script terminates any instance with the system's tags and deletes the system's queues and files, including the shared input queue. (0001, 0008)
 
 ## Part 3 — What changes with two clients in parallel
