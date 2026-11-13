@@ -38,6 +38,6 @@ The system has four message flows: new task, image task, OCR result and done. Th
 
 ## Consequences
 
-- A task may reach two managers because of at-least-once delivery; the client ignores a second done message by its task ID.
+- A task may reach two managers because of at-least-once delivery. After the first done message, the client deletes its response queue, so a second done message never reaches it: either it is deleted together with the queue, or sending it fails because the queue no longer exists. A manager whose done message fails for this reason ignores the error and does not crash.
 - A 12-hour cap per task, matching the visibility timeout cap.
 - Queue per client: a client that crashed leaves an orphaned queue, which the cleanup script deletes by name prefix. To verify: whether there is a limit on the number of queues in the account.

@@ -6,18 +6,31 @@ Built only from the decisions in `docs/decisions/`. Terms follow `docs/glossary.
 
 ### Local application (client)
 
-Does:
-- Generates a UUID when it starts up, used for the task ID and for the name of its response queue (0005).
-- Creates the bucket and the shared input queue if they do not exist (0001, 0006).
-- Creates its response queue before it sends a task, and deletes it after it has received a response (0001).
-- Reads the managers' tags to decide whether to launch a new manager (0002).
-- Counts all of the system's running instances in EC2 before it launches a manager (0003).
-- Sets worker-files-n and manager-clients-n of a manager it launches (0004).
-- Sends the new task message and, when requested, the `terminate` message; on `terminate` it also tags all manager instances as "marked for shutdown" (0005, 0008).
-- While waiting, checks from time to time that there is at least one live manager, and launches one if there is none, subject to the cap (0008).
-- Ignores a second done message by its task ID (0001).
-- Downloads the summary file and the texts, builds the HTML with escaping, and deletes its task folder (0006).
-- Gets its permissions from the standard AWS credentials file on the computer (0009).
+Startup:
+1. Gets its permissions from the standard AWS credentials file on the computer. (0009)
+2. Generates a UUID, used for the task ID and for the name of its response queue. (0005)
+3. Creates the bucket and the shared input queue if they do not exist. Why: this way the client can send its task even before a manager has started up. (0001, 0006)
+4. Uploads the input file to `tasks/<task ID>/` in the bucket. (0006)
+5. Creates its response queue. Why: its queue URL goes inside the new task message. (0001, 0005)
+6. Reads the managers' tags to check whether there is an available manager: running, not shutting down, with a live heartbeat and with free capacity. If there is one, it does not launch a manager. (0002)
+7. If there is no available manager, counts all of the system's running instances in EC2. Why: excess instances are launched and only then shut down, and 20 instances deactivate the account. (0003)
+8. If there is a free slot under the global instance cap, launches a manager, with `LabInstanceProfile`, with shutdown from inside set to terminate, and with this client's worker-files-n and manager-clients-n. If the cap is full, reports that the system is full and that it should be tried again later, and exits. (0003, 0004, 0008, 0009)
+9. If launching the manager fails, reports that the launch failed and that it should be tried again later, and exits. (0003)
+10. Sends the new task message to the shared input queue. (0001, 0005)
+
+Waiting:
+1. Receives from its response queue, with long polling of 20 seconds. (0007)
+2. From time to time, checks that there is at least one live manager, and if there is none, launches one, subject to the cap. Why: after `terminate`, or if all the managers crashed, a task could get stuck in the shared input queue with no manager to receive it. (0008)
+
+Shutdown:
+1. Receives the done message, and does not delete it yet. (0007)
+2. Downloads the summary file and the texts. (0006)
+3. Builds the HTML in the format of `samples/output-example.html`, escaping every text. The line of an image that failed is the image link from the input file and a short description of the exception. Why escaping: OCR text can contain characters that break HTML. (0006)
+4. Deletes the done message. Why only now: delete only after processing, the same principle as at the worker and the manager. (0007)
+5. Deletes its response queue. (0001, 0007)
+6. Deletes its task folder from S3. (0006)
+7. If `terminate` was given, sends a `terminate` message to the shared input queue. (0005, 0008)
+8. If `terminate` was given, tags all manager instances as "marked for shutdown". Why: with a shared input queue, the message reaches only one manager; tags reach every manager. (0008)
 
 Does not:
 - Track the progress of a specific manager; recovery happens through SQS (0008).
@@ -27,16 +40,37 @@ Does not:
 
 ### Manager
 
-Does:
-- Creates its worker queue and results queue when it starts up, before it launches workers (0001).
-- Tags its own instance: manager role, current number of clients, capacity, status, heartbeat timestamp; a dedicated thread updates the timestamp every 30 seconds and checks its tag for "marked for shutdown" (0002, 0008).
-- Receives a task from the shared input queue only when it has free capacity, keeps the message invisible and extends it every 20 seconds (0001, 0007).
-- Sends an image task per line of the input file to its worker queue (0005).
-- Computes the number of workers and launches target − k, after counting the system's running instances in EC2; scales down with hysteresis (0003).
-- Records each OCR result by line number and only then deletes it (0005, 0007).
-- Writes the summary file with S3 locations of the texts, not the texts themselves (0006).
-- Sends the done message, and only then deletes the task message (0001, 0007).
-- Shuts down when it has no clients, or on a shutdown request (0008).
+Startup:
+1. User-data downloads the manager JAR from the `jars` folder in S3. (0006, 0009)
+2. Creates its worker queue and results queue. Why before launching workers: the workers receive the queue URLs when they are launched. (0001)
+3. Tags its own instance: manager role, current number of clients, capacity (manager-clients-n), status active, heartbeat timestamp. (0002)
+4. Starts the heartbeat thread, which every 30 seconds updates the timestamp and checks its tag for "marked for shutdown". Why a dedicated thread: a slow manager must not look dead. Why the tag check: a `terminate` message reaches only one manager, and the tag reaches every manager. (0002, 0008)
+
+Main loop:
+1. Receives a task from the shared input queue, with long polling of 20 seconds, only when it has free capacity. Why: this way the manager-clients-n limit is maintained by itself — a full manager simply does not receive. (0001, 0007)
+2. Keeps the task message invisible, and extends its visibility timeout every 20 seconds until it deletes it. Why: if the manager crashes, the extension stops and the task returns to the shared input queue for another manager. (0001, 0007, 0008)
+3. Downloads the input file from S3. (0006)
+4. Sends one image task per line of the input file to its worker queue: type, task ID, line number, link. (0005)
+5. Counts all of the system's running instances in EC2. Why: excess instances are launched and only then shut down, and 20 instances deactivate the account. (0003)
+6. Computes m = ceil(messages in its worker queue / n), counting waiting and in-flight messages of all its tasks, and target = min(m, per-manager worker cap, k + free slots under the global instance cap). (0003)
+7. Launches target − k workers, with `LabInstanceProfile`, with shutdown from inside set to terminate, and with the queue URLs. If launching fails, continues with the workers it has. (0001, 0003, 0008, 0009)
+8. Receives each OCR result, records it by task ID and line number, and only then deletes it. A duplicate result only updates the same line. Why: deleting before recording and then crashing loses the result, and the task will not finish. (0005, 0007)
+9. In the periodic check, repeats steps 5–7, and retries a worker launch that failed. If more workers are running than required over a sustained period, shuts down one worker, leaving a small margin. Why hysteresis: saves money without shutting down and launching workers over and over. (0003)
+10. When there is a result for every line of a task, writes the summary file to `tasks/<task ID>/`: one JSON line per image, sorted by line number, with the S3 location of the text or the error description. Why S3 locations and not the texts: the manager does not download any text, and does not do more than it needs to. (0005, 0006)
+11. Sends the done message to the client's response queue. (0001, 0005)
+12. If sending the done message fails because the response queue no longer exists, ignores the error and does not crash. Why: a task can reach two managers because of at-least-once delivery; the client has already received a done message from the first manager and deleted its response queue. (0001)
+13. Only then deletes the task message from the shared input queue. Why: if it crashes before sending the done message, the task returns to the queue and is not lost. (0001, 0007)
+14. If it receives a `terminate` message that was sent before its instance was launched, deletes it and ignores it. The comparison is between the send time of the message in SQS and the launch time of the instance in EC2, both by the AWS clock. Why: after `terminate` all the managers shut down because of the tag, and the message may remain in the shared input queue; without this rule a manager launched later would shut itself down immediately. (0008)
+15. Treats any other `terminate` message, or "marked for shutdown" in its tag, as a shutdown request. (0008)
+
+Shutdown:
+1. Starts shutting down when it has no clients, or on a shutdown request. (0008)
+2. Marks "shutting-down" in its tag. (0002, 0008)
+3. Stops receiving from the shared input queue. Why: a task it does not receive stays in the queue for another manager, so no task is lost. (0008)
+4. On a shutdown request, first finishes the tasks it has already received: waits for its workers to finish and sends the done messages. (0008)
+5. Terminates its workers. (0008)
+6. Deletes its worker queue and results queue. (0001, 0008)
+7. Terminates itself; shutdown from inside terminates the instance and does not only stop it. (0008)
 
 Does not:
 - Download any text (0006).
@@ -47,14 +81,26 @@ Does not:
 
 ### Worker
 
-Does:
-- Belongs to one manager; receives from that manager's worker queue and sends to that manager's results queue, whose queue URL it receives when it is launched (0001).
-- Checks the receive count; if it is greater than 3, sends a "failed after 3 attempts" error result without processing and deletes the message (0007).
-- Checks the image size before OCR, and catches out-of-memory errors as well as exceptions (0007).
-- Extends the visibility timeout every 20 seconds during processing (0007).
-- Uploads the extracted text to S3, sends the result, and only then deletes the message (0006, 0007).
-- On a regular exception, sends an error result with a short description and continues to the next message (0007).
-- If it discovers that its manager's heartbeat is dead: deletes that manager's worker queue and results queue and terminates itself immediately (0008).
+Startup:
+1. User-data downloads the worker JAR from S3. (0009)
+2. Gets the queue URLs of its manager's worker queue and results queue, which it receives when it is launched. It belongs to that one manager. Why: this way no message needs a return queue URL. (0001)
+
+Main loop:
+1. Receives an image task from its manager's worker queue, with long polling of 20 seconds, and requests the receive count. (0001, 0007)
+2. If the receive count is greater than 3, sends a "failed after 3 attempts" error result without processing, deletes the message, and continues to the next message. Why: an image that crashes the process would otherwise kill workers one after another, and the task would never finish. (0007)
+3. Checks the image size before OCR. (0007)
+4. Extends the visibility timeout every 20 seconds while it processes the message. Why: a short base time detects a dead worker quickly, and the extension keeps long OCR work from being released by mistake. (0007)
+5. Runs OCR, catching out-of-memory errors as well as exceptions. (0007)
+6. On a regular exception, sends an error result with a short description and continues to the next message. (0007)
+7. Uploads the extracted text to `tasks/<task ID>/texts/`, one file per line. (0006)
+8. Sends an OCR result with the S3 location of the text to its manager's results queue. (0005, 0006)
+9. Only then deletes the image task message. Why: a crash between sending and deleting creates only a duplicate result, which is harmless; deleting first and then crashing loses the result. (0007)
+10. In parallel with the steps above, watches its manager's heartbeat. (0002, 0008)
+
+Shutdown:
+1. If it discovers that its manager's heartbeat is dead, deletes that manager's worker queue and results queue. An error on deleting a queue that has already been deleted is ignored. (0008)
+2. Then terminates itself immediately, without finishing its current work. Why: the task returns to the shared input queue and is reprocessed by another manager with workers of its own, and a result sent to the queue of a dead manager would not be read. (0008)
+3. Otherwise, it runs until its manager terminates it, on scale-down or when the manager shuts down. (0003, 0008)
 
 Does not:
 - Put the extracted text inside a message (0006).
@@ -77,17 +123,17 @@ Does:
 1. The user runs the local application (`yourjar.jar`) with `inputFileName outputFileName manager-clients-n worker-files-n [terminate]`. The SDK reads the credentials from the standard AWS credentials file on the computer. (0009)
 2. The client generates a UUID, which becomes its task ID and the base of its response queue name. (0005)
 3. The client creates the bucket if it does not exist, and the shared input queue if it does not exist. (0001, 0006)
-4. The client creates its response queue. (0001)
-5. The client uploads the input file to `tasks/<task ID>/` in the bucket. (0006)
+4. The client uploads the input file to `tasks/<task ID>/` in the bucket. (0006)
+5. The client creates its response queue. (0001)
 6. The client reads the managers' tags. There is no manager that is running, not shutting down, with a live heartbeat and with free capacity, so it decides to launch one. (0002)
-7. The client counts all of the system's running instances in EC2. If the cap is full and there is no available manager, it reports that the system is full and exits. If launching fails, it reports that the launch failed and that it should be tried again later. (0003)
-8. The client launches the manager, with `LabInstanceProfile` and with shutdown from inside set to terminate. The manager's worker-files-n and manager-clients-n are those of this client. (0004, 0008, 0009)
+7. The client counts all of the system's running instances in EC2. If the cap is full and there is no available manager, it reports that the system is full and exits. (0003)
+8. The client launches the manager, with `LabInstanceProfile` and with shutdown from inside set to terminate. The manager's worker-files-n and manager-clients-n are those of this client. If launching fails, it reports that the launch failed and that it should be tried again later, and exits. (0003, 0004, 0008, 0009)
 9. The client sends a new task message to the shared input queue. Because the client created the queue, the task can be sent even before the manager has started up. (0001, 0005)
 10. The manager starts up: user-data downloads the manager JAR from the `jars` folder in S3. (0006, 0009)
 11. The manager creates its worker queue and results queue, tags its instance, and starts the heartbeat thread, which updates the timestamp every 30 seconds. (0001, 0002)
 12. The manager receives the task from the shared input queue (long polling of 20 seconds), keeps the message invisible and extends it every 20 seconds. (0001, 0007)
 13. The manager sends one image task per line of the input file to its worker queue: type, task ID, line number, link. (0005)
-14. The manager computes m = ceil(messages in its worker queue / n), counting waiting and in-flight messages, and target = min(m, per-manager worker cap, k + free slots under the global instance cap). It counts the system's running instances in EC2 and launches target − k workers. Each worker receives the queue URLs when it is launched. (0001, 0003)
+14. The manager counts the system's running instances in EC2, computes m = ceil(messages in its worker queue / n), counting waiting and in-flight messages, and target = min(m, per-manager worker cap, k + free slots under the global instance cap), and launches target − k workers. Each worker receives the queue URLs when it is launched. (0001, 0003)
 15. Each worker starts up: user-data downloads the worker JAR from S3. (0009)
 16. A worker receives an image task (long polling of 20 seconds) and checks the receive count. If it is greater than 3, it sends a "failed after 3 attempts" error result and deletes the message. (0007)
 17. Otherwise, the worker checks the image size and runs OCR, extending the visibility timeout every 20 seconds. On a regular exception, it sends an error result with a short description and continues to the next message. (0007)
@@ -112,7 +158,7 @@ Does:
 - If the first manager is full, the second client launches another manager, after counting the system's running instances against the global instance cap. The per-manager worker cap (cap − 3) leaves a slot for another manager and one worker of its own. (0002, 0003)
 - With two managers, either one can receive a task from the shared input queue; a full manager simply does not receive. Each manager has its own worker queue, results queue and workers. (0001)
 - One manager serving two tasks: it keeps both task messages invisible and extends each one every 20 seconds. Its worker queue holds image tasks of both tasks, and m counts the messages of all its tasks together. Results are matched to a task by task ID and line number. (0003, 0005, 0007)
-- Because of at-least-once delivery, a task may reach two managers; the client ignores the second done message by its task ID. (0001)
+- Because of at-least-once delivery, a task may reach two managers. After the first done message, the client deletes its response queue, so a second done message never reaches it: either it is deleted together with the queue, or sending it fails because the queue no longer exists, and that manager ignores the error and does not crash. (0001)
 - If one manager crashes, its task messages stop being extended, return to the shared input queue, and the other manager takes them; that manager's workers delete its queues and terminate themselves. (0008)
 - If one client sends `terminate`: all managers are tagged "marked for shutdown"; each manager finishes the tasks it has received, sends their responses and terminates itself. The other client's task, if it is still in the shared input queue, is not lost: while waiting, that client's safety net finds no live manager and launches one, subject to the cap. After the shutdown, a new client can launch a new manager. The `terminate` message itself may remain in the shared input queue; a manager launched later that receives it deletes it and ignores it, because it was sent before that manager's instance was launched. (0008)
 - A manager shuts down only when it has no clients; while either client is still being served, its manager keeps running. (0008)

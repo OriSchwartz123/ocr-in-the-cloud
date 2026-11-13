@@ -40,8 +40,8 @@ Applies to every queue: long polling of 20 seconds on every receive (0007).
 
 - How many: one per client (0001).
 - Created by: the client, before it sends a task. Its name is based on the client's UUID (0001, 0005).
-- Written by: the manager — done messages (0005).
-- Read by: the client that created it (0001).
+- Written by: the manager — done messages (0005). If sending fails because the queue no longer exists, the manager ignores the error and does not crash: a task can reach two managers because of at-least-once delivery, and the client deletes its response queue after the first done message (0001).
+- Read by: the client that created it, until it receives the first done message (0001).
 - Messages deleted by: the client — it deletes the done message only after it has downloaded the summary file and built the HTML; only then does it delete the queue (0007).
 - Queue deleted by: the client, after it has received a response; the cleanup script deletes queues left over by clients that crashed, by name prefix (0001).
 - Visibility timeout: the default, 30 seconds (0007).
