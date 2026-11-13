@@ -1,0 +1,43 @@
+# 0001 — Queue topology
+
+- Status: accepted
+
+## Context
+
+The system has four message flows: new task, image task, OCR result and done. The assignment allows choosing the number of queues and asks for a justification (assignment p. 3). Several clients run in parallel, and there can be several managers.
+
+## Decision
+
+- One input queue, shared by all managers. A manager receives a task only when it has free capacity. While working on a task, it keeps the task's message invisible and extends its visibility timeout with a heartbeat, and deletes it only after it has sent the done message to the client.
+- A worker queue per manager.
+- A results queue per manager. Its queue URL is passed to the worker when the worker is launched.
+- A response queue per client. The client creates it before sending a task, includes its queue URL in the task message, and deletes it after it has received a response.
+- Creation and deletion of the queues:
+  - Shared input queue: the client creates it if it does not exist, the same way it creates the bucket. This way the client can send a task even before the manager has started up. We may assume there are no races between clients (assignment p. 8). Only the cleanup script deletes it, because it is shared by all managers.
+  - Worker queue and results queue of each manager: the manager creates them when it starts up, before it launches workers, because the workers receive the queue URLs when they are launched. They are deleted by the manager when it shuts down, by a worker that discovers its manager is dead, or by the cleanup script.
+  - Response queue of each client: the client creates it before it sends a task, and deletes it after it has received a response. The cleanup script deletes queues left over by clients that crashed.
+
+## Why
+
+- Principle: a shared queue fits when every consumer can handle every message. In the input queue this holds — every manager can handle every task. In the response queue it does not hold — each response has one client.
+- Shared input queue: the manager-clients-n limit is maintained by itself, because a full manager simply does not receive; a task of a manager that crashed returns to the queue and another manager takes it; there is no risk window when a manager shuts down; it matches "special SQS queue", in the singular, in the assignment p. 2.
+- Worker queue and results queue per manager: each manager scales its own workers up and down, and the results come back to it without routing. Each worker belongs to one manager, so there is no need for a queue URL in every message.
+- Response queue per client: the cost per client does not depend on the number of clients.
+
+## Options considered and rejected
+
+- Input queue per manager: worked, but required a "full" message back to the client, left an orphaned queue when a manager died, and created a window in which a task is dropped while a manager is shutting down.
+- Worker queue shared by all managers: the results need to find the right manager.
+- A return queue URL inside every worker message: unnecessary.
+- A shared response queue, in which a client releases messages that are not its own: with C waiting clients, each message is received about C times; it conflicts with receive counting; not scalable.
+- Several fixed response queues, with assignment by a hash of the client ID: reduces the waste but does not eliminate it.
+- Checking S3 instead of a done message: deviates from the assignment.
+- A "postman" component with an open socket: the assignment requires communication only through SQS and S3; a single point of failure; takes an instance from the cap.
+- AWS temporary queues: save only when one process sends many requests; in our case each client sends one request.
+- Limiting the length of a queue: does not exist in SQS.
+
+## Consequences
+
+- A task may reach two managers because of at-least-once delivery; the client ignores a second done message by its task ID.
+- A 12-hour cap per task, matching the visibility timeout cap.
+- Queue per client: a client that crashed leaves an orphaned queue, which the cleanup script deletes by name prefix. To verify: whether there is a limit on the number of queues in the account.

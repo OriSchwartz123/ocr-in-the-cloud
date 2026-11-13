@@ -22,7 +22,7 @@ context: |
 
 rules:
   proposal:
-    - State which questions from docs/design-questions.md this change answers
+    - State which decision in docs/decisions/ this change implements, and which item in docs/open-questions.md it closes, if any
     - State what is out of scope
   design:
     - For every decision, list the alternatives considered and why they were rejected

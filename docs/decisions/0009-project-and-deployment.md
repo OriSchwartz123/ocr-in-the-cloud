@@ -1,0 +1,35 @@
+# 0009 — Project structure and deployment
+
+- Status: accepted
+
+## Context
+
+The run command uses one JAR (assignment p. 3), but the OCR dependencies belong in the "Worker pom.xml" (assignment p. 7). Credentials in code are forbidden (assignment p. 8). In the AWS Academy environment, IAM roles cannot be created. The assignment warns about region inconsistency (assignment p. 5).
+
+## Decision
+
+- A multi-module Maven project: `common`, `local-app`, `manager`, `worker`. Each module produces its own JAR. The JAR of `local-app` is `yourjar.jar` from the run command. The OCR dependencies are only in the `pom.xml` of `worker`.
+- The manager and worker JARs are in S3, and are downloaded on every startup of an instance via user-data.
+- Machine image: if we can create our own machine image, it will include Java and the native dependencies of the OCR. If not, user-data installs everything. Pending one attempt in the lab.
+- Permissions for the local application: the standard AWS credentials file on the computer, which the SDK reads automatically. It is updated from AWS Details every session.
+- Permissions for the instances in the cloud: `LabInstanceProfile`.
+- One region.
+- The code is based on the patterns in the `code-examples` folder.
+
+## Why
+
+- Modules: resolves the tension in the assignment between one "yourjar.jar" in the run command (assignment p. 3) and "Worker pom.xml" (assignment p. 7); the heavy OCR dependencies stay with the worker.
+- JARs from S3 on every startup: a code change does not require a new machine image.
+- A machine image with the dependencies: fast startup of a worker.
+- Credentials file: no credentials in code, in messages or in the repo (assignment p. 8).
+- `LabInstanceProfile`: roles cannot be created in the environment, and this is the pre-existing role that grants access to SQS and S3.
+- One region: the assignment warns about region inconsistency.
+
+## Options considered and rejected
+
+- One JAR for all roles: the manager and the local application would carry the OCR dependencies.
+- Two regions: close to the deactivation threshold of 20 instances, and complicates queues, machine images and keys.
+
+## Consequences
+
+- The credentials need to be updated every four hours.

@@ -1,41 +1,41 @@
-# מגבלות סביבת AWS Academy Learner Lab
+# AWS Academy Learner Lab environment constraints
 
-מקור: ה־`Readme` של ה־`Learner Lab`, עודכן לאחרונה 2025-06-24. אלה עובדות על הסביבה, לא החלטות עיצוב. ההגבלות עלולות להשתנות – לבדוק שוב לפני ההגשה.
+Source: the `Readme` of the `Learner Lab`, last updated 2025-06-24. These are facts about the environment, not design decisions. The constraints may change – verify again before submission.
 
-## מגבלות מופעים – הכי קריטי
+## Instance constraints – most critical
 
-- לכל היותר **9 מופעים רצים בו זמנית בכל אזור**, בלי קשר לגודל. מופעים מעבר לזה ייסגרו אוטומטית
-- לכל היותר **32 ליבות וירטואליות** בו זמנית
-- **20 מופעים או יותר בו זמנית – החשבון מושבת וכל המשאבים נמחקים מיד.** זה ההסבר לתקרת ה־19 בעבודה
-- המשמעות: באזור אחד, התקרה המעשית היא **9 מופעים כולל המנהל**. תקרת ה־19 בעבודה היא גבול הבטיחות, לא היעד
-- סוגי מופעים מותרים: `nano`, `micro`, `small`, `medium`, `large`. רק `On-Demand`
+- At most **9 running instances at the same time in each region**, regardless of size. Instances beyond that will be shut down automatically
+- At most **32 vCPUs** at the same time
+- **20 or more instances at the same time – the account is deactivated and all resources are deleted immediately.** This is the explanation for the cap of 19 in the assignment
+- What this means: in one region, the practical cap is **9 instances including the manager**. The cap of 19 in the assignment is the safety limit, not the target
+- Allowed instance types: `nano`, `micro`, `small`, `medium`, `large`. Only `On-Demand`
 
-## אזורים
+## Regions
 
-- רק `us-east-1` ו־`us-west-2`
-- זוג המפתחות `vockey` זמין רק ב־`us-east-1`
+- Only `us-east-1` and `us-west-2`
+- The key pair `vockey` is available only in `us-east-1`
 
-## הרשאות
+## Permissions
 
-- אי אפשר ליצור משתמשים, קבוצות או תפקידים
-- קיימים מראש התפקיד `LabRole` ופרופיל המופע `LabInstanceProfile`. כשמצמידים אותו למופע, תוכנות שרצות עליו מקבלות גישה לשירותים אחרים
-- גם `SQS` וגם `S3` מופיעים כשירותים שיכולים לעבוד עם `LabRole`
+- Users, groups or roles cannot be created
+- The role `LabRole` and the instance profile `LabInstanceProfile` exist in advance. When it is attached to an instance, software running on it gets access to other services
+- Both `SQS` and `S3` are listed as services that can work with `LabRole`
 
-## תמונות מכונה
+## Machine images
 
-- מותר להפעיל מופעים מתמונות שבאזור, כולל `My AMIs` – כלומר תמונות שיצרתם בעצמכם
-- אסורות תמונות מ־`AWS Marketplace`
-- המסמך לא אומר במפורש שמותר ליצור תמונה. הרשימה של `My AMIs` מרמזת שכן, אבל צריך לוודא בניסיון
+- Launching instances from machine images in the region is allowed, including `My AMIs` – that is, machine images you created yourselves
+- Machine images from `AWS Marketplace` are forbidden
+- The document does not say explicitly that creating a machine image is allowed. The `My AMIs` list implies that it is, but this needs to be verified by trying
 
-## סשנים ותקציב
+## Sessions and budget
 
-- סשן נמשך **ארבע שעות**, ואפשר לאפס את הטיימר בלחיצה חוזרת על `Start Lab`
-- בסוף סשן, **מופעים רצים נעצרים, ומופעלים מחדש אוטומטית בתחילת הסשן הבא**, עם כתובת `IP` ציבורית חדשה
-- **תקציב של 50 דולר. חריגה – החשבון מושבת וכל העבודה נמחקת**
-- נתוני ההוצאה מתעדכנים כל 8 עד 12 שעות, ולכן לא מתאימים לגילוי מופע ששכחתם
-- `Reset` מוחק הכל ולא מאפס את התקציב
-- הכלי `Tag Editor` מאפשר לראות את כל המשאבים שקיימים בחשבון בשני האזורים
+- A session lasts **four hours**, and the timer can be reset by clicking `Start Lab` again
+- At the end of a session, **running instances are stopped, and restarted automatically at the start of the next session**, with a new public `IP` address
+- **A budget of 50 dollars. Exceeding it – the account is deactivated and all the work is deleted**
+- The spending data is updated every 8 to 12 hours, so it is not suitable for detecting an instance you forgot
+- `Reset` deletes everything and does not reset the budget
+- The `Tag Editor` tool shows all the resources that exist in the account in both regions
 
-## לשאול בכיתה
+## Ask in class
 
-- האם הבודקים מצפים לעבוד עם תקרה של 9 באזור אחד, או לפרוס על פני שני האזורים?
+- Do the graders expect us to work with a cap of 9 in one region, or to deploy across both regions?
