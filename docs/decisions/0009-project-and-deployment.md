@@ -15,6 +15,7 @@ The run command uses one JAR (assignment p. 3), but the OCR dependencies belong 
 - Permissions for the instances in the cloud: `LabInstanceProfile`.
 - One region.
 - The code is based on the patterns in the `code-examples` folder.
+- AWS SDK for Java v2, version 2.57.0 only (ec2, s3, sqs). SDK v1 is not used anywhere. The patterns in `code-examples` remain relevant, since the v2 API has barely changed between these versions. If a pattern from there does not work in 2.57.0, stop and report it.
 
 ## Why
 
@@ -24,11 +25,13 @@ The run command uses one JAR (assignment p. 3), but the OCR dependencies belong 
 - Credentials file: no credentials in code, in messages or in the repo (assignment p. 8).
 - `LabInstanceProfile`: roles cannot be created in the environment, and this is the pre-existing role that grants access to SQS and S3.
 - One region: the assignment warns about region inconsistency.
+- SDK v2 2.57.0 only: this is the version in the assignment. Two versions of the same library are confusing, and they contain classes with similar names. According to AWS, SDK v1 has reached end of support.
 
 ## Options considered and rejected
 
 - One JAR for all roles: the manager and the local application would carry the OCR dependencies.
 - Two regions: close to the deactivation threshold of 20 instances, and complicates queues, machine images and keys.
+- Using the SDK versions from `code-examples`: they are older, and include a dependency on SDK v1.
 
 ## Consequences
 
