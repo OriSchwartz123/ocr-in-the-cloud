@@ -7,7 +7,7 @@ Built only from the decisions in `docs/decisions/`. Terms follow `docs/glossary.
 ### Local application (client)
 
 Startup:
-1. Gets its permissions from the standard AWS credentials file on the computer. (0009)
+1. Checks its arguments before any call to AWS, including the output file: `outputFileName` is not empty, its folder exists (the client does not create it), it is not an existing folder, and it is not the same file as `inputFileName`. Why: a mistake in the output path would otherwise be found only at the end, after the whole task has run. Then gets its permissions from the standard AWS credentials file on the computer. (0009, 0019)
 2. Generates a UUID, used for the task ID and for the name of its response queue. (0005)
 3. Creates the bucket and the shared input queue if they do not exist. Why: this way the client can send its task even before a manager has started up. (0001, 0006)
 4. Uploads the input file to `tasks/<task ID>/` in the bucket. (0006)
@@ -24,8 +24,8 @@ Waiting:
 
 Shutdown:
 1. Receives the done message, and does not delete it yet. (0007)
-2. Downloads the summary file and the texts. (0006)
-3. Builds the HTML in the format of `samples/output-example.html`, escaping every text. The line of an image that failed is the image link from the input file and a short description of the exception. Why escaping: OCR text can contain characters that break HTML. (0006)
+2. Downloads the summary file. (0006)
+3. Reads and checks the whole summary file before anything is written; if it is unusable (an invalid line, or line numbers that repeat or decrease), stops with an error that names the line of the file, and writes no output. Then reads the texts one at a time and builds the HTML in the format of `samples/output-example.html`, in UTF-8, escaping every text: a successful line is the image and its text, with the line breaks at the end of the text removed and every other line break shown as `<br>`; a failed line is the image link and the short description of the exception, without an image; a text that does not exist is shown as `text missing`, and a text that cannot be read, including invalid UTF-8, as `text unreadable`, and the rest of the output is written as usual. The HTML is written to a temporary file in the folder of `outputFileName` and renamed when it is complete, replacing an existing file. Why escaping: OCR text can contain characters that break HTML. Why a temporary file: a crash never leaves a half-written output. (0006, 0017, 0018, 0019)
 4. Deletes the done message. Why only now: delete only after processing, the same principle as at the worker and the manager. (0007)
 5. Deletes its response queue. (0001, 0007)
 6. Deletes its task folder from S3. (0006)
@@ -163,7 +163,7 @@ Does:
 22. When there is a result for every line, the manager writes the summary file to `tasks/<task ID>/`: one JSON line per image, sorted by line number, with the S3 location of the text or the error description. (0005, 0006)
 23. The manager sends a done message to the client's response queue, and only then deletes the task message from the shared input queue. (0001, 0005, 0007)
 24. Meanwhile the client has been waiting on its response queue, checking from time to time that there is at least one live manager. It now receives the done message, and does not delete it yet. (0007, 0008)
-25. The client downloads the summary file and the texts, and builds the HTML in the format of `samples/output-example.html`, escaping every text. The line of an image that failed is the image link from the input file and a short description of the exception. (0006)
+25. The client downloads the summary file and reads and checks all of it before writing anything. Then it reads the texts one at a time and builds the HTML in the format of `samples/output-example.html`, in UTF-8, escaping every text. The line of an image that failed is the image link and a short description of the exception, without an image; a missing text is shown as `text missing`, and a text that cannot be read as `text unreadable`. The HTML is written to a temporary file and renamed to `outputFileName`. (0006, 0017, 0018, 0019)
 26. Only after it has downloaded the summary file and built the HTML, the client deletes the done message, and only then deletes its response queue. It also deletes its task folder from S3. (0001, 0006, 0007)
 27. If `terminate` was given, the client sends a `terminate` message and tags all manager instances as "marked for shutdown". (0008)
 28. The manager shuts down: because of no clients, when it has had no clients over a sustained period; or because of `terminate`, when it sees "marked for shutdown" in its tag or receives a `terminate` message that was sent after its instance was launched (that message it deletes after it has started the shutdown). In both kinds the procedure is the same: it marks "shutting-down" in its tag, stops receiving from the input queue, waits until all the results of the tasks it has already received have arrived, terminates its workers, builds the summary files and sends the done messages (in a shutdown because of no clients there are no such tasks, so there is nothing to wait for, build or send), deletes its worker queue and results queue, and terminates itself. A manager that receives a `terminate` message that was sent before its instance was launched deletes the message and ignores it; the comparison is between the send time of the message in SQS and the launch time of the instance in EC2, both by the AWS clock. (0008)

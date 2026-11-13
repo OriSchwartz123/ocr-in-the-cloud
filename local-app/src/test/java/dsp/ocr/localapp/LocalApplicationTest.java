@@ -65,6 +65,27 @@ class LocalApplicationTest {
     }
 
     @Test
+    void outputFileMistakesFailBeforeTheSettingsAreLoaded() throws IOException {
+        Path noSettings = dir.resolve("none.properties");
+        String in = input();
+        Path folder = Files.createDirectory(dir.resolve("samples"));
+        String[][] cases = {
+            {in, "missing-folder/out.html", "2", "5", "missing-folder"},
+            {in, "", "2", "5", "outputFileName"},
+            {in, dir.resolve(".").resolve("input.txt").toString(), "2", "5", "input.txt"},
+            {in, folder.toString(), "2", "5", "samples"},
+        };
+        for (String[] c : cases) {
+            errBytes.reset();
+            int status = LocalApplication.run(new String[] {c[0], c[1], c[2], c[3]}, noSettings, err);
+            assertEquals(1, status, c[1]);
+            assertTrue(err().contains(c[4]), err());
+            assertTrue(err().contains(LocalAppArguments.USAGE), err());
+            assertTrue(!err().contains("Settings error"), err());
+        }
+    }
+
+    @Test
     void validInputReturnsZero() throws IOException {
         assertEquals(0, LocalApplication.run(new String[] {input(), "out.html", "2", "5"}, settingsWithCap("9"), err));
         assertEquals("", err());

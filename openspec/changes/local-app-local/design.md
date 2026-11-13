@@ -42,7 +42,7 @@ In `dsp.ocr.localapp`:
 - `SummaryReader`: `List<SummaryLine> read(BufferedReader in)`. Reads and validates the whole summary (D3, D4). Every problem throws `SummaryException` with the line of the file and the reason. It takes a reader, not a path, because in `sqs-s3-plumbing` the summary comes from S3.
 - `Html`: `escape(String)` (D2) and `lineBreaks(String)`, which first removes the line breaks at the end of the text (0018), then turns each other `\r\n`, `\r` and `\n` into `<br>` (0018). It is applied to a text that is already escaped; escaping does not touch line breaks, so the order does not change the result.
 - `HtmlReport`: `write(List<SummaryLine> lines, TextReader texts, Writer out)`. Writes the head, one entry per line, and the end of the document (D6). An empty `Optional` from `TextReader` gives an error entry `text missing`, and an `IOException` gives `text unreadable`; the exception is logged with the line number and the location, and writing goes on (0018).
-- `OutputFile`: `write(Path output, Consumer<Writer> content)`, with the temporary file and the rename (D7). Knows nothing about HTML.
+- `OutputFile`: `write(Path output, Content content)`, with the temporary file and the rename (D7). `Content` is a small interface of its own with one method, `writeTo(Writer)`, that may throw `IOException`; `Consumer<Writer>` was rejected because it cannot throw a checked exception, and writing to a `Writer` throws `IOException`, so every call would have to be wrapped in an unchecked exception and unwrapped again. Knows nothing about HTML.
 - `HtmlOutput`: the one method `sqs-s3-plumbing` calls: `build(BufferedReader summary, TextReader texts, Path output)`. Reads the summary with `SummaryReader`, and only then writes with `OutputFile` and `HtmlReport`. It is the only class that knows the order of D3.
 
 In the test code of `local-app` (P1):
@@ -114,7 +114,7 @@ Alternatives: the platform line separator — the HTML would differ between Wind
 
 ### D7. Writing the output file (0019)
 
-- `OutputFile.write`:
+- `OutputFile.write(Path output, Content content)`, where `Content` is its own interface with `writeTo(Writer)` that may throw `IOException`, and not `Consumer<Writer>`, which cannot throw a checked exception (see D1):
   1. The folder is `output.toAbsolutePath().getParent()`. If it is not an existing folder, an `IOException` that names it.
   2. `Files.createTempFile(folder, "ocr-", ".tmp")`, in the same folder, so the rename stays on the same disk.
   3. Writes through a `BufferedWriter` in UTF-8, and closes it.

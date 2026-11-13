@@ -72,4 +72,54 @@ class LocalAppArgumentsTest {
     void inputMustBeAFileNotADirectory() {
         assertTrue(errorFor(dir.toString(), "out.html", "2", "5").contains(dir.toString()));
     }
+
+    @Test
+    void outputFolderMustExist() throws IOException {
+        assertTrue(errorFor(input(), "missing-folder/out.html", "2", "5").contains("missing-folder"));
+    }
+
+    @Test
+    void outputInAnExistingFolderIsAccepted() throws IOException {
+        String out = dir.resolve("out.html").toString();
+        assertEquals(out, LocalAppArguments.parse(new String[] {input(), out, "2", "5"}).outputFile());
+    }
+
+    @Test
+    void outputWithNoFolderIsAccepted() throws IOException {
+        // A name with no folder refers to the working directory, which exists.
+        assertEquals("out.html", LocalAppArguments.parse(new String[] {input(), "out.html", "2", "5"}).outputFile());
+    }
+
+    @Test
+    void emptyOutputNameIsRejected() throws IOException {
+        assertTrue(errorFor(input(), "", "2", "5").contains("outputFileName"));
+    }
+
+    @Test
+    void outputThatIsTheInputFileByAnotherNameIsRejected() throws IOException {
+        String in = input();
+        Path other = dir.resolve(".").resolve("input.txt");
+        String message = errorFor(in, other.toString(), "2", "5");
+        assertTrue(message.contains(other.toString()) && message.contains(in), message);
+        assertEquals("http://x/y.png\n", Files.readString(Path.of(in)));
+    }
+
+    @Test
+    void outputThatIsAnExistingFolderIsRejectedAndUnchanged() throws IOException {
+        Path folder = Files.createDirectory(dir.resolve("samples"));
+        String message = errorFor(input(), folder.toString(), "2", "5");
+        assertTrue(message.contains(folder.toString()), message);
+        assertTrue(Files.isDirectory(folder));
+    }
+
+    @Test
+    void existingOutputFileIsAccepted() throws IOException {
+        Path out = Files.writeString(dir.resolve("out.html"), "old");
+        assertEquals(out.toString(), LocalAppArguments.parse(new String[] {input(), out.toString(), "2", "5"}).outputFile());
+    }
+
+    @Test
+    void outputIsCheckedAfterTheInputFile() {
+        assertTrue(errorFor("missing.txt", "missing-folder/out.html", "2", "5").contains("missing.txt"));
+    }
 }
