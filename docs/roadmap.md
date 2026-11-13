@@ -35,15 +35,15 @@ Every change writes its requirements into these specs (`openspec/specs/<capabili
 
 ## 3. local-app-local
 
-- Includes: parsing the input file; creating the new task message; parsing the summary file; generating the HTML with escaping, matching `samples/output-example.html`.
-- Depends on decisions: 0005, 0006.
+- Includes: reading the summary file, and the texts from a local folder in place of S3; generating the HTML with escaping, matching `samples/output-example.html`; writing the output file; the checks of the output file argument. Creating the new task message moved to item 4, and parsing the input file was removed: the manager does it (`local-app-local` proposal, P2).
+- Depends on decisions: 0005, 0006, 0013, 0017–0019.
 - Adds to capabilities: `local-application`, `storage-layout` (the format of the summary file).
 - Close first: none.
 
 ## 4. sqs-s3-plumbing
 
-- Includes: creating the bucket and the queues; sending and receiving with long polling; extending the visibility timeout; reading the receive count; the shared receive method that logs and deletes a message that fails to decode, used by every consumer.
-- Depends on decisions: 0001, 0006, 0007, 0012.
+- Includes: creating the bucket and the queues; creating and sending the new task message (`local-app-local` proposal, P2); sending and receiving with long polling; extending the visibility timeout; reading the receive count; the shared receive method that logs and deletes a message that fails to decode, used by every consumer.
+- Depends on decisions: 0001, 0005, 0006, 0007, 0012.
 - Adds to capabilities: `message-protocol` (the queues, the receive method), `storage-layout` (the bucket and the folders), `system-settings` (the queue names).
 - Close first: none.
 
@@ -57,10 +57,11 @@ Every change writes its requirements into these specs (`openspec/specs/<capabili
 ## 6. manager-core
 
 - Includes: receiving tasks only when the manager has free capacity; splitting a task into image tasks; collecting results by line number; building the summary file; sending the done message. Run locally.
-- Depends on decisions: 0001, 0003, 0005, 0006, 0007.
+- Depends on decisions: 0001, 0003, 0005, 0006, 0007, 0017.
 - Adds to capabilities: `manager`, `storage-layout` (writing the summary file).
 - Close first:
   - "Which threads, and what is the role of each one?" (Manager)
+  - "Blank lines and a final line break in the input file" (manager-core), together with an input file with no links (0019).
 
 ## 7. local-integration
 
@@ -99,7 +100,12 @@ Every change writes its requirements into these specs (`openspec/specs/<capabili
 - Includes: the README with all mandatory sections; a run on the sample input file with timing; the improvements from `docs/improvements.md`. In addition, two README sections:
   - "OCR library choice": what was tested, how, the results from Windows and from Linux, and why bytedeco was chosen (`docs/experiments/ocr-comparison.md`, 0010).
   - "AWS Academy environment check" (`docs/experiments/aws-environment-test.md`).
-- Depends on decisions: 0010.
+- Demonstration of three managers in parallel (0015). The recipe:
+  - Run three clients at the same time, each with `manager-clients-n` = 1 and `worker-files-n` larger than the number of lines in its input file (for the sample file of 24 lines, for example 100).
+  - With `manager-clients-n` = 1, a manager that serves one client is full, so the second and the third client find no available manager and each launches its own (0002, 0004).
+  - With n larger than the number of lines, m = ceil(lines / n) = 1, so each manager launches one worker: 3 managers and 3 workers, 6 instances under the global instance cap of 9 (0003).
+  - Why a small n can prevent the third manager: the per-manager worker cap is the cap minus 3, 6 with a cap of 9, and it reserves a slot for only one more manager and one worker of its own (0003). With the sample file and n = 1, m = 24, so the first manager launches min(24, 6, free slots) = 6 workers: 7 instances. The second manager is the 8th instance and launches one worker into the last free slot: 9 instances. A third client that counts the running instances after that finds the cap full, reports that the system is full and exits (0003). Whether this happens depends on timing: if all three clients count the instances before the first manager has launched its workers, all three managers are launched (3 instances), and the first manager to compute its target can take all 6 free slots, which leaves the other two managers with no worker until it scales down (0003). With a large n the total stays at 6 whatever the timing, so the demonstration is repeatable.
+- Depends on decisions: 0010, 0015.
 - Adds to capabilities: none; documentation and measurement only.
 - Close first:
   - "Measuring the run time on the sample file." (Testing and submission)

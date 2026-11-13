@@ -22,7 +22,8 @@ The manager launches one worker for every worker-files-n messages, m − k new w
 
 - A formula based on all the messages in the queue: the assignment says the manager "checks the SQS message count"; all of the manager's workers receive from the same queue, so the load is what is in the queue. In-flight messages are counted too, because otherwise the number drops while the workers receive.
 - Checking against EC2 before launching: according to the Learner Lab Readme, excess instances are launched and then shut down, and 20 instances deactivate the account.
-- A derived cap: no manager is left without workers, and there is always a slot for another manager. Derived and not hard-coded, so that it updates if the cap changes.
+- A derived cap: with two managers, neither is left without workers, because the cap reserves a slot for a second manager and one worker of its own. Derived and not hard-coded, so that it updates if the cap changes.
+- With three managers this holds only partly. The cap reserves a slot for one more manager, not for two: if the first manager has taken its full per-manager worker cap, a third manager may wait with no worker until the first one scales down. Correctness is not affected, since every task still finishes when the first manager's workers are shut down and their slots become free; only parallelism is. This is a known limitation, and it was decided to accept it.
 - Hysteresis: saves money ("efficient", assignment p. 1) without shutting down and launching workers over and over. This is an addition beyond the assignment.
 
 ## Options considered and rejected
@@ -35,3 +36,4 @@ The manager launches one worker for every worker-files-n messages, m − k new w
 ## Consequences
 
 - The formula uses approximate SQS counters, and this is sufficient for this purpose.
+- With three managers in parallel (0015), a third manager may wait with no worker until the first one scales down. Accepted as a limitation of parallelism, not of correctness (see Why).

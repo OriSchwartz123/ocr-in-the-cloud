@@ -15,7 +15,9 @@
 ## Rules for decisions
 
 - Never contradict a decision in `docs/decisions/`. If implementing something seems to require changing a decision, stop and explain why, with options and trade-offs.
-- If something is not covered by a decision, or is listed in `docs/open-questions.md`, do not choose silently. Present the options with pros and cons, and wait for the student to decide. Record each new decision as a new numbered file in `docs/decisions/`, in the same structure as the existing ones, and remove the item from `docs/open-questions.md`.
+- If something is not covered by a decision, or is listed in `docs/open-questions.md`, do not choose silently. Present the options with pros and cons, and wait for the student to decide. Then record the decision and remove the item from `docs/open-questions.md`:
+  - A design decision goes in `docs/decisions/`, in the same structure as the existing ones, with one file per topic. Open a new numbered file only for a new topic. Small related decisions go into the same file, each under its own subheading within each section, with its reasoning and rejected options kept.
+  - A decision about the process of the work (the order of changes, the scope of a change, how a change is tested or reached) is not a design decision. Record it in the proposal of the change it concerns, with its context, reasoning and rejected options, and not in `docs/decisions/`.
 
 ## Workflow
 

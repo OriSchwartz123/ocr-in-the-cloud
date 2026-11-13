@@ -51,6 +51,10 @@ Questions that are still open. A change in OpenSpec states which item here it cl
 - Verifying that no instance or file is left.
 - Phrasing the scalability for the README.
 
+## manager-core
+
+- Blank lines and a final line break in the input file: does a blank line get a line number and an image task (and so an error line in the output), or is it skipped; and is the empty "line" after a final line break ignored? `samples/input-example.txt` ends with a line break, so a naive split gives an empty 25th line. Decided together with what happens to an input file with no links (0019).
+
 ## worker-loop
 
 - Add tests for conditions the worker code classifies but no test covers? From `worker-ocr-local`: a temporary file that cannot be created, an interrupted download, a closed engine, and a downloaded file whose size cannot be read (all transient). They match the default rule "an exception on neither list is a transient error" (0007). The null link (permanent `invalid link`, as "a link that is not a valid URI") already has a test. These conditions are not named in `openspec/specs/worker/spec.md`.
