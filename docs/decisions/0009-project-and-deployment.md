@@ -31,7 +31,11 @@ The run command uses one JAR (assignment p. 3), but the OCR dependencies belong 
 - `LabInstanceProfile`: roles cannot be created in the environment, and this is the pre-existing role that grants access to SQS and S3.
 - One region: the assignment warns about region inconsistency.
 - SDK v2 2.57.0 only: this is the version in the assignment. Two versions of the same library are confusing, and they contain classes with similar names. According to AWS, SDK v1 has reached end of support.
-- Java 17: Tess4J 5.20.0 requires Java 17 (it is compiled for Java 17). All modules use the same version so the build stays simple. 17 is an LTS version.
+- Java 17: originally chosen because Tess4J 5.20.0 requires Java 17. Tess4J was rejected in 0010, so it is no longer the reason. The OCR library that was chosen, bytedeco 1.5.14, requires at least Java 8 (its JARs are compiled for Java 8). The decision stays, for these reasons:
+  - 17 is an LTS version.
+  - All modules use the same version, so the build stays simple.
+  - Verified that it is available in Ubuntu 26.04 (OpenJDK 17.0.21 from the Ubuntu repository), and it is in the machine image `ocr-base-v1` (`docs/experiments/aws-environment-test.md`).
+  - The JDK in the development environment compiles to it.
 
 ## Options considered and rejected
 
