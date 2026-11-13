@@ -16,6 +16,7 @@ The run command uses one JAR (assignment p. 3), but the OCR dependencies belong 
 - One region.
 - The code is based on the patterns in the `code-examples` folder.
 - AWS SDK for Java v2, version 2.57.0 only (ec2, s3, sqs). SDK v1 is not used anywhere. The patterns in `code-examples` remain relevant, since the v2 API has barely changed between these versions. If a pattern from there does not work in 2.57.0, stop and report it.
+- Java 17 for all modules.
 
 ## Why
 
@@ -26,12 +27,14 @@ The run command uses one JAR (assignment p. 3), but the OCR dependencies belong 
 - `LabInstanceProfile`: roles cannot be created in the environment, and this is the pre-existing role that grants access to SQS and S3.
 - One region: the assignment warns about region inconsistency.
 - SDK v2 2.57.0 only: this is the version in the assignment. Two versions of the same library are confusing, and they contain classes with similar names. According to AWS, SDK v1 has reached end of support.
+- Java 17: Tess4J 5.20.0 requires Java 17 (it is compiled for Java 17). All modules use the same version so the build stays simple. 17 is an LTS version.
 
 ## Options considered and rejected
 
 - One JAR for all roles: the manager and the local application would carry the OCR dependencies.
 - Two regions: close to the deactivation threshold of 20 instances, and complicates queues, machine images and keys.
 - Using the SDK versions from `code-examples`: they are older, and include a dependency on SDK v1.
+- Java 8, as in `code-examples`: requires an older Tess4J (5.19.0 is the last version compiled for Java 8).
 
 ## Consequences
 
