@@ -248,15 +248,15 @@ If the manager receives a new task whose task ID is already active in it, it SHA
 
 ### Requirement: A terminate message sent before the launch is ignored
 
-A `terminate` message whose send time in SQS is before the manager's launch time SHALL be deleted and ignored (0008). The launch time SHALL be the send time in SQS of a message that the manager sends to its own results queue at startup, before it receives any task (Q6). A message sent at the launch time itself SHALL count as sent after it.
+A `terminate` message whose send time in SQS is before the manager's launch time SHALL be deleted and ignored (0008). On a local computer the launch time SHALL be the moment the manager process started, by the computer's clock (0022). A message sent at the launch time itself SHALL count as sent after it.
 
 #### Scenario: A terminate left from an earlier run
 - **WHEN** a `terminate` message was sent to the shared input queue before the manager started, and the manager receives it
 - **THEN** the manager deletes it, logs that it was ignored, and goes on receiving tasks
 
-#### Scenario: The startup message
+#### Scenario: The launch time is logged
 - **WHEN** the manager has started
-- **THEN** its results queue holds no message of its own, and its launch time is logged
+- **THEN** its log names its launch time, and no message was sent to any queue to get it
 
 ### Requirement: A terminate message sent after the launch shuts the manager down
 
@@ -292,7 +292,7 @@ A failed call to SQS or S3 that is not a failure that will not change SHALL be l
 
 ### Requirement: An input file that cannot be read ends the task with an error
 
-If the input file of a new task does not exist in S3, the manager SHALL end the task at once with a done message that carries the error `input file not found: <bucket>/<key>` and no summary file. A read that fails with a failure that may succeed later SHALL release the task message; above 3 receives, the task SHALL end with `input file could not be read after 3 attempts: <exception class>` (Q14).
+If the input file of a new task does not exist in S3, the manager SHALL end the task at once with a done message that carries the error `input file not found: <bucket>/<key>` and no summary file. A read that fails with a failure that may succeed later SHALL release the task message; above 3 receives, the task SHALL end with `input file could not be read after 3 attempts: <exception class>` (0022).
 
 #### Scenario: The key does not exist
 - **WHEN** the manager receives a new task whose input file key does not exist
@@ -308,11 +308,15 @@ If the input file of a new task does not exist in S3, the manager SHALL end the 
 
 ### Requirement: A failure that will not change stops the manager
 
-When its worker queue or its results queue does not exist, or its credentials have expired, or AWS refuses its access, the manager SHALL stop every thread, log one message that names the reason, and exit with status 1 (0022). A missing response queue and an error of a receipt handle SHALL never be such a failure. (A missing shared input queue: Q9.4.)
+When its worker queue, its results queue or the shared input queue does not exist, or its credentials have expired, or AWS refuses its access, the manager SHALL stop every thread, log one message that names the reason, and exit with status 1 (0022). A missing response queue and an error of a receipt handle SHALL never be such a failure.
 
 #### Scenario: The results queue was deleted
 - **WHEN** a receive from the results queue fails with `QueueDoesNotExist`
 - **THEN** the manager logs that the results queue does not exist and exits with status 1, without deleting any task message
+
+#### Scenario: The shared input queue was deleted
+- **WHEN** a receive from the shared input queue fails with `QueueDoesNotExist`
+- **THEN** the manager logs that the shared input queue does not exist and exits with status 1
 
 #### Scenario: Expired credentials
 - **WHEN** a call fails with `ExpiredToken`

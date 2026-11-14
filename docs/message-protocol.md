@@ -105,7 +105,7 @@ Applies to every message: the message body is JSON, with a field that states the
 - Fields:
   - type (`type`)
   - task ID (`taskId`)
-  - S3 location of the summary file (`summaryFile`: `{bucket, key}`)
+  - S3 location of the summary file (`summaryFile`: `{bucket, key}`), or error description (`errorDescription`) when the manager could not process the task; exactly one of the two, and the field that does not apply is not written (0005, "A task that could not be processed")
 
 ### `terminate`
 

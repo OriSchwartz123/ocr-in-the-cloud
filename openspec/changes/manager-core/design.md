@@ -1,6 +1,6 @@
 # Design
 
-Implements 0001, 0004, 0005, 0006, 0007, 0008, 0009, 0012, 0017, 0020, 0022 and 0023, and P1 of the proposal. Four questions are still open in the proposal: Q1.1 (the size of the pool and the length of a job), Q6 (the type of the startup message, and the change to 0008), Q9.4 (a missing shared input queue) and Q14 (an input file that cannot be read). The sections that depend on them say so, and follow the recommended option, or for Q6 and Q14 the student's answer or preference, until they are answered (task 1.2).
+Implements 0001, 0004, 0005, 0006, 0007, 0008, 0009, 0012, 0017, 0020, 0022 and 0023, and P1 of the proposal. Every question of the proposal is answered and recorded.
 
 ## Context
 
@@ -33,7 +33,7 @@ In `manager`:
 - `Tasks`: the active tasks by task ID (a `ConcurrentHashMap`, since jobs of different tasks add and remove entries at once), and the free capacity, a `Semaphore` with manager-clients-n permits (D5).
 - `InputLoop` and `ResultsLoop`: the `Runnable`s of the two receiving threads (D3).
 - `TaskJobs`: the jobs of a task: start (D6), send the next links (D6), record a result (D7), finish (D8).
-- `StartupTime`: how the manager gets its launch time (D9, Q6).
+- `LaunchTime`: the interface from which the manager gets its launch time, and its one implementation in this change, the start of the process (D9, 0022).
 - `ManagerStop`: the signal of a failure that will not change, and of the shutdown on `terminate`, with the reason; it implements `FailureStop` (D10, D11).
 - `Manager.run`: the startup (D2), the threads (D3), and the end (D11). As in `Worker`, a record `Environment` holds everything that a test replaces: the credentials check, the SDK clients, the queue names, the manager ID, the pause after a failed receive, the log, and the times of the extender and of the retries.
 
@@ -43,23 +43,23 @@ In `common`:
 - `QueueNames.worker(managerId)` and `QueueNames.results(managerId)` (0001).
 - `Extender`, moved from `worker` and made general, with the interfaces `Log` and `FailureStop` (D13, 0022).
 - `CredentialsSource.fromArgument(value)`: the parsing of `credentials`, shared by `WorkerArguments` and `ManagerArguments`, with the same message, which never prints the value.
-- `Done` with an optional error description (D16, Q14).
+- `Done` with an optional error description (D16, 0005).
 
 Alternatives: the actor pool in `common` — no other component needs it; a copy of the `credentials` parsing in the manager — two messages to keep the same.
 
 ### D2. Startup
 
 Order, each step only if the one before it succeeded:
-1. Parse the arguments. A settings error prints and exits with status 1, before any call to AWS.
-2. Check the credentials of the chosen source once, with `AwsClients.requireCredentials`, the same call as the worker (0009). The message names the source; no key is printed.
-3. Create one `SqsClient` and one `S3Client` with `AwsClients` (0009, 0020), shared by all threads.
-4. Generate the manager ID, a UUID (0001).
-5. Create the shared input queue with `Queues.createInputQueue` (idempotent, 60 seconds; 0022), then the worker queue with `createWorkerQueue` and the results queue with `createQueue`, named by `QueueNames` (0001).
-6. Take the launch time (D9).
+1. Take the launch time from `LaunchTime` (D9): in this change, the `Instant` at the start of `main`.
+2. Parse the arguments. A settings error prints and exits with status 1, before any call to AWS.
+3. Check the credentials of the chosen source once, with `AwsClients.requireCredentials`, the same call as the worker (0009). The message names the source; no key is printed.
+4. Create one `SqsClient` and one `S3Client` with `AwsClients` (0009, 0020), shared by all threads.
+5. Generate the manager ID, a UUID (0001).
+6. Create the shared input queue with `Queues.createInputQueue` (idempotent, 60 seconds; 0022), then the worker queue with `createWorkerQueue` and the results queue with `createQueue`, named by `QueueNames` (0001).
 7. Log the manager ID, the URLs of the three queues, manager-clients-n, worker-files-n and the launch time, so that a worker can be started by hand on a local computer.
 8. Start the extender, the pool, the results thread and the input thread (D3).
 
-A failure in steps 5 and 6 is logged and exits with status 1 (0022): no task is in hand, so nothing is lost.
+A failure in step 6 is logged and exits with status 1 (0022): no task is in hand, so nothing is lost.
 
 ### D3. Threads (0022)
 
@@ -75,7 +75,7 @@ Scalability: the threads are 2 receiving, 1 extender and the pool, whatever the 
 
 Alternatives (0022): one thread that receives from the two queues in turn; a thread per task; a plain pool with no sequence per task; the input thread splitting the file itself.
 
-### D4. The pool keyed by the task ID (0022, Q1.1)
+### D4. The pool keyed by the task ID (0022)
 
 The approach of the `ActorThreadPool` of the Reactor pattern, with the task ID as the actor:
 - A fixed pool of threads, a `ScheduledThreadPoolExecutor`, so that it can also run a job later (D8, D10).
@@ -86,8 +86,8 @@ The approach of the `ActorThreadPool` of the Reactor pattern, with the task ID a
 Why this keeps the sequence: a task is given to the pool only when it is not in the set, and it leaves the set only when its queue is empty, so at most one run of a task exists at any moment; each run executes one job, and the jobs leave the queue in the order they were added. The lock taken at the end of one job and at the start of the next also makes everything the first job wrote visible to the second (the Java memory model's rule for a monitor), so a `Task` needs no lock of its own. The next run goes to the end of the pool's queue, so the jobs of other tasks run in between, and one task cannot hold a thread for its whole split.
 
 - Every job runs inside a catch of every `Throwable`, which logs it with the task ID and passes it to `ManagerStop.stopIfWillNotChange`. Without it, an exception in a job of a `ThreadPoolExecutor` would be kept in its `Future` and never seen, and, worse, the `finally` must always run, or the task would stay in the set and get no more jobs.
-- The size (Q1.1.1, recommended): min(manager-clients-n, 4). At most manager-clients-n tasks have work at once, and the work waits on the network, not the CPU (proposal, Q1.1).
-- The length of one job of the split (Q1.1.2, recommended): 50 links (D6).
+- The size: min(manager-clients-n, 4) threads (0022). At most manager-clients-n tasks have work at once, and the work waits on the network, not the CPU.
+- The length of one job of the split: 50 links (D6, 0022).
 
 Alternatives: a lock per `Task` and a flag for finishing — every piece of code that touches a task must remember the lock; an executor per task (`Executors.newSingleThreadExecutor` per task) — a thread per task, which 0022 rejects.
 
@@ -109,7 +109,7 @@ The start job, in the pool, for the task ID of the new task (0005, 0007):
 
 A send job sends the image tasks of the next 50 links, one `SendMessage` each (0022), and, if links are left, hands the next send job of the same task to the pool. A result of the same task, handed over meanwhile, runs between two send jobs, in the order of the task's queue.
 
-Alternatives: the whole split in one job — the results of a large file would wait until the end of its split, longer than the 30 seconds of the results queue, and be received again (proposal, Q1.1.2).
+Alternatives: the whole split in one job — the results of a large file would wait until the end of its split, longer than the 30 seconds of the results queue, and be received again (0022).
 
 ### D7. A result: the record job
 
@@ -133,18 +133,21 @@ A failure in step 1 or step 2, other than a missing response queue, leaves the t
 
 The order of 0008 for a shutdown (all results → terminate the workers → the summaries) is kept: this change has no workers to terminate, and `scaling-and-lifecycle` adds that step between the last result and its summary.
 
-### D9. `terminate` and the launch time (0008, P1, Q6)
+### D9. `terminate` and the launch time (0008, 0022, P1)
 
 - The receive returns the send time of every message (D12). On a `Terminate`, the input thread compares it with the launch time:
   - Before the launch time: delete it, log that it was ignored and why, give the permit back (0008).
   - At the launch time or after it: start the shutdown in `ManagerStop`, then delete the message (0008: after the shutdown has started, so that it does not return to the queue), give the permit back, and end the input thread. No receive from the shared input queue follows (0008, step 2).
-- The launch time (the student's answer to Q6, not recorded yet): at startup, before the threads start, `StartupTime` sends one message to the manager's results queue, receives it (up to 3 receives), takes its send time, and deletes it. The type of that message is Q6.1 (recommended: a sixth type, `startup-probe`, with the manager ID). Both times come from SQS's clock, on a local computer and on EC2.
+- `LaunchTime` is an interface with one method, which returns an `Instant` (0022). This change's implementation returns the `Instant` taken at the start of `main` (D2), by the computer's clock. `ec2-deployment` adds the implementation that reads the launch time of the manager's instance, by the AWS clock, and the manager's startup chooses it there (`docs/roadmap.md`, item 9). The rule and its tests do not change with the source: the tests give a `LaunchTime` of their own.
+- On a local computer the comparison is between two clocks: SQS's for the send time, the computer's for the launch time (Risks).
+
+Alternatives (0022): a message sent to the manager's own results queue at startup, whose `SentTimestamp` would be the launch time — it needs a message type that the one receive method accepts, and on EC2 it is sent only after the boot, so a `terminate` sent meanwhile would be ignored, against 0008; an argument given by hand; no rule locally.
 
 ### D10. Failed calls (0022)
 
 `ManagerStop.stopIfWillNotChange(error)` classifies a failure, as `WorkerStop` does (0021):
 - An error of a receipt handle (`AwsErrors.isReceiptHandleCallError`, in an extension, a release or a delete): logged, never a stop.
-- A missing worker queue or results queue, expired credentials, or a permanent access failure: a failure that will not change. The reason is set, and the main thread ends the manager with status 1 (D11). A missing shared input queue: Q9.4 (until answered, treated as one).
+- A missing worker queue, results queue or shared input queue, expired credentials, or a permanent access failure: a failure that will not change. The reason is set, and the main thread ends the manager with status 1 (D11). The shared input queue is deleted only by the cleanup script, at the end of a session (0001, 0022).
 - Anything else: logged with the exception's class; the manager goes on.
 
 The send of the done message checks a missing queue before this classification: there it is the response queue (D8).
@@ -200,17 +203,17 @@ Splitting before decoding is safe because the byte `0x0A` never appears inside a
 
 Alternatives: decoding the whole file and splitting the text — one invalid byte would fail the whole file; `String.lines()` — it also splits at a lone `\r`, which is not a line break in our files.
 
-### D15. The client (0023, Q14)
+### D15. The client (0020, 0023)
 
 - In `LocalAppArguments`, after the input file is checked to exist: read its bytes, and reject it if `InputFile.parse` returns no line, neither a link nor an invalid line. The message names the file and says that it has no links. The client only asks whether there is a line; it never uses the line numbers (0017).
-- The waiting loop (Q14.3, recommended): a done message with an error description stops the client: it prints the description, writes no output, deletes the done message, its response queue and its task folder, sends `terminate` if it was given (0020), and exits with status 1. Its messages list nothing left in AWS, as after a successful run.
+- The waiting loop (0020, "A done message with an error"): a done message with an error description stops the client: it prints the description, writes no output, deletes the done message, its response queue and its task folder, sends `terminate` if it was given (0020), and exits with status 1. Its messages list nothing left in AWS, as after a successful run.
 
-### D16. An input file that cannot be read (Q14, the student's preference)
+### D16. An input file that cannot be read (0005, 0022)
 
 - `Done` gets an optional `errorDescription`, with exactly one of it and `summaryFile`, checked on creation as in `OcrResult` (0005, 0017).
 - In the start job (D6, step 3):
   - The key does not exist: send a done message with `input file not found: <bucket>/<key>`, then the steps 3 and 4 of D8 (a missing response queue, the delete of the task message).
-  - The read fails with a failure that may succeed later: if the receive count of the task message is greater than 3, the same with `input file could not be read after 3 attempts: <exception class>` (Q14.2, recommended); otherwise release the message, remove it from the extender, and give the permit back.
+  - The read fails with a failure that may succeed later: if the receive count of the task message is greater than 3, the same with `input file could not be read after 3 attempts: <exception class>` (0022); otherwise release the message, remove it from the extender, and give the permit back.
   - A failure that will not change: D10.
 
 ### D17. Tests
@@ -228,20 +231,21 @@ Local, on `FakeSqs` and `FakeS3`, with no AWS and no network:
   - A late result, and a result for a line the task does not have.
   - A new task received again while active.
   - No links, and only invalid lines.
-  - A missing response queue: the task folder is deleted, and the manager goes on and serves the next task (the student's note on Q9).
-  - A missing input file; a failed read below and above 3 receives (Q14); a failed image task send; a failed done send tried again 20 seconds later, with a time that the test controls.
+  - A missing response queue: the task folder is deleted, and the manager goes on and serves the next task (0022).
+  - A missing input file; a failed read below and above 3 receives; a failed image task send; a failed done send tried again 20 seconds later, with a time that the test controls.
   - A missing results queue, and expired credentials: exit status 1.
-  - The launch time from the startup message; a `terminate` sent before it ignored; at it and after it, a shutdown that finishes the active task, deletes the manager's queues and returns 0.
+  - A missing shared input queue: exit status 1.
+  - The launch time from a `LaunchTime` that the test gives; a `terminate` sent before it ignored; at it and after it, a shutdown that finishes the active task, deletes the manager's queues and returns 0.
 - `LocalAppArgumentsTest`: an input file with no links. `LocalApplicationTest`: a done message with an error.
 - The existing tests of the worker and the client stay green after D12, D13 and D16.
 
 Against AWS, on request only, from the student's computer (`build-and-packaging`, "The AWS tests run only on request"), with `AwsTestRun`: a prefix unique to the run, deleting what the run created even when a test fails, and the leftovers check at the end:
 - `ManagerAwsTest`: the manager runs in the test's process with the test's `QueueNames`; the test uploads an input file with links on lines 1, 2 and 4 and a blank line 3, creates a response queue, sends a new task, plays the worker on the real worker queue, and checks the done message and the summary file in S3. Then a `terminate`: the manager returns 0 and its two queues are gone.
-- A `terminate` sent to the test's input queue before the manager starts: it is ignored and deleted, and the manager goes on. This checks the rule with the real `SentTimestamp` on both sides.
+- A `terminate` sent to the test's input queue, then the manager started 3 seconds later: it is ignored and deleted, and the manager goes on. This checks the rule with the real `SentTimestamp` against the computer's clock, and the log records both times.
 
 ## Risks / Trade-offs
 
-- [The startup message is not the launch time of the instance (Q6.2)] → A `terminate` sent while an instance boots is ignored by the message rule; the tag of 0008 still reaches the manager, if `scaling-and-lifecycle` tags instances that are still starting. To be recorded in 0008 only after the student answers Q6.
+- [Two clocks on a local computer (D9)] → A `terminate` sent within the difference between the computer's clock and SQS's, around the startup, may be judged wrongly. The local tests give their own `LaunchTime`; the AWS test sends the `terminate` a few seconds before the manager starts. On EC2 both times come from AWS (`ec2-deployment`).
 - [The extender moves out of the worker (D13)] → The worker's tests run unchanged against the moved class, and `mvnw.cmd clean verify` must be green before any manager code uses it.
 - [A result that waits in the pool longer than 30 seconds] → It is received again from the results queue and recorded twice; harmless (0005). Jobs of 50 links keep the wait short (D6).
 - [A task that never completes] → If the worker of a line never sends a result (for example, the worker queue was purged by hand), the task stays active and extended forever, and holds a place. The worker's receive count (0007) makes every image task end in a result; a stuck task is visible in the log. No timeout per task (0008, "A fixed timeout").
@@ -256,4 +260,4 @@ Against AWS, on request only, from the student's computer (`build-and-packaging`
 
 ## Open Questions
 
-Q1.1, Q6, Q9.4 and Q14 of the proposal change the specs or the tasks, so they are answered before apply (task 1.2).
+None. Every question of the proposal is answered and recorded in `docs/decisions/`.

@@ -103,8 +103,9 @@ Every change writes its requirements into these specs (`openspec/specs/<capabili
   - "Blank lines and a final line break in the input file" (manager-core), together with an input file with no links (0019).
 - Closed by 0022: "Which threads, and what is the role of each one?" (Manager): the input thread and the results thread only receive, and a pool keyed by the task ID does the work.
 - Closed by 0023: "Blank lines and a final line break in the input file", the question on summary lines that cannot be written as UTF-8 (manager-core), and 0019's input file with no links.
-- Implements the answers recorded in the `manager-core` proposal: 0022 (Q1, Q8, Q9, Q10, Q11, Q13), 0023 (Q2, Q3), 0001 ("The names of the worker queue and the results queue", Q4), 0004 ("How the manager gets the two values", Q5.1), 0009 ("No credentials at the manager's startup", Q5.2), 0006 ("The key of the summary file", Q12). Q7 is P1 of the proposal. Still open: Q1.1, Q6, Q9.4, Q14.
-- Adds to capabilities, in addition: `message-protocol` (the names of the manager's queues, the send time in the receive), `system-settings` (the manager's arguments), `local-application` (an input file with no links), `build-and-packaging` (the manager's tests use the test JAR of `common`).
+- Implements the answers recorded in the `manager-core` proposal: 0022 (Q1, Q1.1, Q6, Q8, Q9, Q9.4, Q10, Q11, Q13, Q14.2), 0023 (Q2, Q3), 0001 ("The names of the worker queue and the results queue", Q4), 0004 ("How the manager gets the two values", Q5.1), 0009 ("No credentials at the manager's startup", Q5.2), 0006 ("The key of the summary file", Q12), 0005 ("A task that could not be processed", Q14.1), 0020 ("A done message with an error", Q14.3). Q7 is P1 of the proposal.
+- The launch time of the manager comes from one interface; in this change its source is the start of the process, by the computer's clock. Item 9 replaces the source (0022, "The launch time").
+- Adds to capabilities, in addition: `message-protocol` (the names of the manager's queues, the send time in the receive, the done message with an error), `system-settings` (the manager's arguments), `local-application` (an input file with no links, a done message with an error), `build-and-packaging` (the manager's tests use the test JAR of `common`).
 
 ## 8. local-integration
 
@@ -116,12 +117,13 @@ Every change writes its requirements into these specs (`openspec/specs/<capabili
 ## 9. ec2-deployment
 
 - Includes: tags and heartbeat; launching managers and workers; the global instance cap and the per-manager worker cap; user-data; JARs in S3; our own machine image (AMI) with Java 17; shutdown from inside set to terminate.
+- Includes replacing the source of the manager's launch time (0022, "The launch time"): `manager-core` takes the start of the process, by the computer's clock; on EC2 the source becomes the launch time of the manager's instance, by the AWS clock, as 0008 names it, behind the same interface. Which call gives it (`LaunchTime` of `DescribeInstances`, or `pendingTime` of the instance identity document in the metadata service, without a call to EC2) is checked in this change. With the source, a test against AWS that a `terminate` sent while the instance boots shuts the manager down (0008).
 - Includes the measurement moved from `worker-loop` (its proposal, P1), as a task of its own, on the chosen worker instance type:
   - The time per image (download and OCR), and from it the final visibility timeout of the worker queue and its extension interval (0007).
   - The memory of the worker process with its 2 OCR engines, against the memory of `nano` (0.5 GB) and `micro` (1 GB), and from it the number of processing threads (0021).
   - The image size limits, 10 MB and 25 million pixels (0013).
   - Each value that changes is recorded in its decision, with the measurement in `docs/experiments/`.
-- Depends on decisions: 0002, 0003, 0007, 0009, 0010, 0013, 0014, 0021.
+- Depends on decisions: 0002, 0003, 0007, 0008, 0009, 0010, 0013, 0014, 0021, 0022.
 - Adds to capabilities: `instance-management`, `storage-layout` (the `jars` folder), `system-settings` (the launch arguments in user-data).
 - Close first:
   - "The source of `eng.traineddata` for the worker: in the machine image, or downloaded from S3 on every startup. And which version: `tessdata`, `tessdata_fast` or `tessdata_best` (on Windows `tessdata` was tested, on Linux the file from the Ubuntu package; the two gave different texts, `docs/experiments/ocr-comparison.md`)." (Worker)

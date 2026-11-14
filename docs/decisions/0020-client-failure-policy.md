@@ -39,6 +39,10 @@
 
 - "Retries" and "Credentials that expired" treat only expired credentials as a failure that the client stops on. `AccessDenied` in the waiting loop would be treated as any other failure of a round: a pause of 20 seconds and the next round, for ever, though it does not change in the next round. Found in the review of `client-aws-wiring`, when the waiting loop was examined for a path that never ends.
 
+### A done message with an error
+
+- The done message can carry an error description instead of the location of a summary file, when the manager could not process the task: its input file does not exist, or could not be read after 3 attempts (0005, "A task that could not be processed"; 0022, "An input file that cannot be read"). What the client does with it was not decided. Raised as Q14.3 in the `manager-core` proposal.
+
 ## Decision
 
 ### Resuming after a crash
@@ -113,6 +117,10 @@
   - This holds in every step, including the waiting loop and the read of a text, as for expired credentials.
 - The codes are those that the documentation of AWS lists, and no other: for SQS (page "Common errors") `AccessDeniedException`, `NotAuthorized` and `InvalidClientTokenId`; for S3 (reference "Error") `AccessDenied`, `InvalidAccessKeyId` and `SignatureDoesNotMatch`. The last is the code of a wrong secret key, for example a broken copy of the credentials from AWS Details, which is the likeliest case for a real user. Expired credentials keep their own code, `ExpiredToken` (0020, "Credentials that expired"), and their own message, because the user's action is different: a new session, and not a change of permissions.
 
+### A done message with an error
+
+- The client prints the error description of the done message, writes no output file, deletes the done message, its response queue and its task folder, sends `terminate` if it was given ("`terminate` after any failure"), and exits with status 1. Its message lists nothing left in AWS.
+
 ## Why
 
 ### Resuming after a crash
@@ -180,6 +188,10 @@
 - An error that will not change in the next round is permanent, and a retry only delays the answer. This is the division that the worker makes between a permanent and a transient error (0013): a permanent one ends at once, a transient one gets another chance. A missing permission and an unknown access key are permanent in that sense, as expired credentials are.
 - Without it, a client with a missing permission waits for ever in the waiting loop, with one warning every 20 seconds (0008: the loop has no end of its own), and the user is not told what is wrong.
 - The same stop for the three kinds keeps one rule for the client: a failure that credentials or permissions cause is one that only the user can fix, outside the client.
+
+### A done message with an error
+
+- Unlike a failed HTML build, there is nothing to debug on the client's side: the input file does not exist, or the cause is in the manager's log and in the error description. Cleaning up leaves nothing for the cleanup script.
 
 ## Options considered and rejected
 
@@ -249,6 +261,10 @@
 - Adding `UnrecognizedClientException`: it is on neither the SQS page nor the S3 reference that were read, so it is not in the set. If a run prints it, it is added with its test, as for the code of expired credentials.
 - Adding `InvalidToken`, `InvalidSecurity` and `IncompleteSignature` (S3 and SQS pages): they describe a malformed request or token, not the permissions of the account or its keys. They are treated as any other failure, and the log line has their code, so one that does turn out to be permanent can be added.
 
+### A done message with an error
+
+- As after a failed HTML build ("When building the HTML fails"): everything is left in AWS. The folder holds only the input file, or nothing, so there is nothing to inspect, and the cleanup script must delete it.
+
 ## Consequences
 
 - The retry strategy of every client is a line in its creation code, and the README can state its value: standard, three attempts. The policy that a client really uses is checked in the first run against SDK 2.57.0 (the roadmap, `sqs-s3-plumbing`).
@@ -290,3 +306,7 @@
 - `AwsErrors.isPermanentAccessFailure` and its set of codes, in the shared code; the client treats it like `isExpiredCredentials` in every step (`client-aws-wiring`).
 - S3 answers `AccessDenied`, and not `NoSuchKey`, for a key that does not exist when the caller has no permission to list the bucket. Checked on AWS with the permissions of the lab (`StorageAwsTest`, `aKeyThatDoesNotExistGivesEmptyAndNotAccessDenied`, 2026-11-14): a key that does not exist in the test's bucket gives an empty result, so `text missing` and a missing summary file are recognized. The check runs from the computer with the credentials file; the instances use `LabInstanceProfile`, and the same test is not run with it (`ec2-deployment`).
 - A real error code of SQS or S3 that is not in the set is treated as any other failure: in the waiting loop, a pause and the next round, with the code in the log line, so it can be seen and added.
+
+### A done message with an error
+
+- One more requirement in the `local-application` spec, implemented in `manager-core`.

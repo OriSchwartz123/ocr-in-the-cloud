@@ -24,7 +24,7 @@ The local application SHALL reject at startup, with the checks of its arguments 
 
 ### Requirement: A done message with an error stops the client
 
-When the client receives its done message with an error description and no summary file, it SHALL print the description, write no output file, delete the done message, its response queue and its task folder, send `terminate` if it was given (0020), and exit with status 1 (Q14).
+When the client receives its done message with an error description and no summary file, it SHALL print the description, write no output file, delete the done message, its response queue and its task folder, send `terminate` if it was given (0020), and exit with status 1 (0020).
 
 #### Scenario: The input file was not found
 - **WHEN** the client receives a done message with the error `input file not found: b/tasks/x/input.txt`

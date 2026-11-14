@@ -16,7 +16,7 @@ Each queue SHALL carry only these message types (0005, 0012): the shared input q
 
 ### Requirement: A done message has a summary file or an error, never both
 
-A done message SHALL carry either the S3 location of the summary file, or a non-empty error description of a task that could not be processed, and never both and never neither (Q14). The field that does not apply SHALL NOT be written.
+A done message SHALL carry either the S3 location of the summary file, or a non-empty error description of a task that could not be processed, and never both and never neither (0005). The field that does not apply SHALL NOT be written.
 
 #### Scenario: A finished task
 - **WHEN** a done message is created with the location of a summary file
@@ -38,7 +38,7 @@ The system SHALL define exactly five message types, each with the fields from de
 - New task: type, task ID, S3 location of the input file, queue URL of the response queue, worker-files-n, manager-clients-n.
 - Image task: type, task ID, line number, link.
 - OCR result: type, task ID, line number, link, success or error, and the S3 location of the text or the error description.
-- Done: type, task ID, and the S3 location of the summary file or an error description (Q14).
+- Done: type, task ID, and the S3 location of the summary file or an error description (0005, "A task that could not be processed").
 - `terminate`: type, client ID.
 
 #### Scenario: Each message type carries its fields
