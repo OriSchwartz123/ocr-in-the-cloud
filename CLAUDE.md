@@ -25,6 +25,11 @@
 - Follow `docs/roadmap.md` for the order of changes.
 - Each change must be testable locally before it is tested on AWS (assignment p. 5).
 - After applying a change, summarize what was implemented and why, in terms the student can explain in the exam, with references to the relevant decisions.
+- Never run apply on a change, and never archive one, unless the student explicitly asks for it.
+- During apply, stop before the first task marked **[AWS]** and wait for the student's approval.
+- If a test against AWS fails, stop and show the error. Do not fix it on your own.
+- When something is not covered by a decision, record it as an open question with the options and their pros and cons, and wait for the student's answer (see "Rules for decisions").
+- Committing: first scan the changes for credentials (see "Safety"). Then stage only the changed files, each by its name, never `git add -A` or `git add .`. Then commit and push.
 - Exception: `spikes/` holds throwaway experiments that are not part of the product. They don't need an OpenSpec change. Each spike records its method and results in `docs/experiments/`, and any decision based on it is recorded in `docs/decisions/`.
 
 ## Code

@@ -32,5 +32,8 @@ rules:
     - Address failure cases (node dies, node stalls, broken communication) explicitly
     - Address scalability and thread usage explicitly
     - Reference the decisions in docs/decisions/ that this design implements; do not re-decide them
+    - Tests against AWS use a name prefix unique to each run, delete what they created even when they fail, and end with a check that nothing with the prefix is left
   tasks:
     - Each task must be testable locally before it is tested on AWS
+    - Mark every task that runs against AWS with [AWS]
+    - When fixing a bug, write the test first and see it fail before the fix
