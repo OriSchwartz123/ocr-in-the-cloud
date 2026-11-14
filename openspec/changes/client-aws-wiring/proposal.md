@@ -68,7 +68,7 @@ None. Every requirement fits a capability that already exists.
     - Q6 (with no URL of the shared input queue, look it up with `GetQueueUrl` and never create it; if it does not exist, `terminate` is not sent, and that is logged): 0020, "`terminate` when the URL of the shared input queue is not known".
   - The process questions, Q4 and Q5, are recorded below as P1 and P2.
   - The change of the requirement "An unusable summary file stops the client" (a missing summary file names the bucket and the key, not a line) was approved by the student.
-- `terminate` in 0008 is two things: a message to the shared input queue, and a tag "marked for shutdown" on every manager instance. This change implements only the message. The tags are EC2, and are out of scope. `docs/roadmap.md` lists them in item 10 (`scaling-and-lifecycle`), while 0020's Consequences name `ec2-deployment`; which of the two is open (`docs/open-questions.md`, Roadmap).
+- `terminate` in 0008 is two things: a message to the shared input queue, and a tag "marked for shutdown" on every manager instance. This change implements only the message. The tags are EC2, and are out of scope. `docs/roadmap.md` lists them in item 10 (`scaling-and-lifecycle`): the tag is part of the manager's lifecycle (0008), written by the client and read by the manager in its heartbeat thread. Item 9 (`ec2-deployment`) launches instances and does not shut them down.
 - No open question is left in this change.
 
 ### P1. Two cases of the client are tested against AWS (Q4)
@@ -93,7 +93,7 @@ None. Every requirement fits a capability that already exists.
 
 ## Out of scope
 
-- EC2 and tags: launching a manager, counting instances, checking for an available manager, the client's safety net, and tagging the managers after `terminate` (`ec2-deployment`, `scaling-and-lifecycle`; see above for which one). No call to EC2, and no dependency on the SDK's EC2 artifact.
+- EC2 and tags: launching a manager, counting instances, checking for an available manager, the client's safety net, and tagging the managers after `terminate` (`scaling-and-lifecycle`). No call to EC2, and no dependency on the SDK's EC2 artifact.
 - Running the client JAR by hand against the real system. With no manager, it would wait forever, and its new task message would stay in `dsp-ocr-input` (P1). The first full run is in `local-integration`.
 - The manager's side of every message: receiving the new task, the keys of the summary file and the texts (0006: set in `manager-core` and `worker-loop`), and the done message.
 - A timeout of the waiting loop (0008 rejects a fixed one; the proportional one is in `docs/improvements.md`), and resuming a client that crashed (0020, `docs/improvements.md`).

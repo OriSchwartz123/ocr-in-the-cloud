@@ -242,7 +242,7 @@
 ### `terminate` after any failure
 
 - After expired credentials, managers that the user asked to shut down may still run. The message for expired credentials says that `terminate` was not sent. The managers shut down when they have no clients (0008), when the client is run again with `terminate` after a new session, or by the cleanup script.
-- Sending the message is implemented in `client-aws-wiring`, and tagging the managers in `ec2-deployment`.
+- Sending the message is implemented in `client-aws-wiring`, and tagging the managers in `scaling-and-lifecycle` (item 10 of `docs/roadmap.md`): the tag is part of the manager's lifecycle (0008), which the client writes and the manager reads in its heartbeat thread.
 
 ### A response queue that no longer exists
 
