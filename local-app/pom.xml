@@ -21,6 +21,13 @@
             <artifactId>slf4j-simple</artifactId>
             <scope>runtime</scope>
         </dependency>
+        <!-- Fakes and AwsTestRun, scope test: never in local-app.jar (client-aws-wiring, D6). -->
+        <dependency>
+            <groupId>dsp.ocr</groupId>
+            <artifactId>common</artifactId>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>

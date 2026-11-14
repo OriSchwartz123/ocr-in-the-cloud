@@ -51,6 +51,14 @@ class QueuesAwsTest {
         assertEquals("30", attribute(response, QueueAttributeName.VISIBILITY_TIMEOUT));
     }
 
+    /** Design D10: a missing queue gives QueueDoesNotExistException on getQueueUrl too, so the lookup answers empty. */
+    @Test
+    void findQueueUrlGivesTheUrlOfAnExistingQueueAndEmptyForAMissingOne() {
+        String created = run.createInputQueue();
+        assertEquals(java.util.Optional.of(created), queues.findQueueUrl(run.names().input()));
+        assertEquals(java.util.Optional.empty(), queues.findQueueUrl(run.names().response(TASK)));
+    }
+
     @Test
     void sendThenReceiveGivesAnEqualMessageWithCountOneAndReleaseRaisesItToTwo() {
         String url = run.createResponseQueue(TASK);

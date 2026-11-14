@@ -79,6 +79,14 @@
                 <artifactId>common</artifactId>
                 <version>${project.version}</version>
             </dependency>
+            <!-- The test code of "common" (the fakes and AwsTestRun), for the tests of the other modules (client-aws-wiring, D6). -->
+            <dependency>
+                <groupId>dsp.ocr</groupId>
+                <artifactId>common</artifactId>
+                <version>${project.version}</version>
+                <type>test-jar</type>
+                <scope>test</scope>
+            </dependency>
             <!-- bytedeco: Java classes (no classifier) and native libraries for the two platforms of 0010 only. -->
             <dependency>
                 <groupId>org.bytedeco</groupId>
@@ -142,6 +150,12 @@
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-compiler-plugin</artifactId>
                     <version>3.16.0</version>
+                </plugin>
+                <!-- The plugin that Maven already uses to package every module; pinned for the test-jar of "common". -->
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-jar-plugin</artifactId>
+                    <version>3.5.0</version>
                 </plugin>
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>

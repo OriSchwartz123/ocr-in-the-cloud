@@ -77,7 +77,7 @@ Options considered and rejected:
 - A `Done` with another task ID: logged at level error with the queue name, the SQS message ID, both task IDs and the body cut to 500 characters, then deleted, and the loop goes on (0012, "A done message of another task"). The body is re-encoded from the decoded message, since `Received` does not carry the raw body; a valid done message is short, so nothing is cut in practice.
 - A `Done` with the run's task ID: the loop ends and returns the `Received`.
 - A failure of the receive, or of the delete of another task's done message:
-  - Expired credentials (`AwsErrors.isExpiredCredentials`): the run ends as in D5.
+  - Expired credentials or a permanent access failure (`AwsErrors.isCredentialsOrAccessFailure`, 0020, "A permanent access failure"): the run ends as in D5.
   - A missing queue (`AwsErrors.isQueueMissing`): the run ends with the message that the response queue was deleted while the client waited, status 1, and `terminate` by D2 (0020). Verified on AWS: `QueueDoesNotExistException` (`sqs-s3-plumbing`, task 8.4).
   - Any other failure: logged at level warn, with the exception class, the AWS error code if there is one, and the message; then `sleeper.sleep(20 seconds)`, and the next round (0020). The code is logged so that an unknown code of expired credentials would be seen in the log (`sqs-s3-plumbing`, Risks).
 - There is no end of the loop other than these (0008, 0020 Consequences).
@@ -114,6 +114,7 @@ Options considered and rejected:
 - Every failure ends the run with status 1 and one message to `err`, of the form `Error: <what failed>: <reason>.` followed by the list of `Leftovers`.
 - `Leftovers` holds, in order: the response queue (with its name), the task folder `tasks/<task ID>/` in the bucket, and the done message. Each is added after the step that creates it succeeds, and removed after the step that deletes it succeeds. The bucket and the shared input queue are never listed: they are shared, and only the cleanup script deletes them (0001, 0006).
 - Expired credentials, in any step (startup, the loop, the summary file, the texts, the cleanup, `terminate`): the message says that the credentials have expired, that a new session has to be started (AWS Details) and the client run again, and, if `terminate` was given, that it was not sent. The list of leftovers is printed too, so that the user knows what the cleanup script will find. No further call is made (0020).
+- A permanent access failure (the codes of `AwsErrors.PERMANENT_ACCESS_CODES`, taken from the SQS and S3 documentation) is handled like expired credentials in every step; only the first lines of the message differ: that AWS refused the credentials or the permissions, with the exception class, the code and the message, and that a retry would not change it (0020). Added after the review of the waiting loop, where `AccessDenied` would have waited for ever.
 - A failure of `terminate`: one more line, `terminate was not sent: <reason>`, after the earlier message if there was one. Status 1.
 - After the output file was written and a cleanup step failed, the message says that the output file was written, and the file stays (0020).
 - A run with no failure prints nothing to `err` and returns 0. The log has the progress (task ID, sent, done received, output written).

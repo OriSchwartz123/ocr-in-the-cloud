@@ -10,6 +10,8 @@ import software.amazon.awssdk.services.sqs.SqsClient;
 import software.amazon.awssdk.services.sqs.model.CreateQueueRequest;
 import software.amazon.awssdk.services.sqs.model.DeleteMessageRequest;
 import software.amazon.awssdk.services.sqs.model.DeleteQueueRequest;
+import software.amazon.awssdk.services.sqs.model.GetQueueUrlRequest;
+import software.amazon.awssdk.services.sqs.model.QueueDoesNotExistException;
 import software.amazon.awssdk.services.sqs.model.ChangeMessageVisibilityRequest;
 import software.amazon.awssdk.services.sqs.model.QueueAttributeName;
 import software.amazon.awssdk.services.sqs.model.ReceiveMessageRequest;
@@ -38,7 +40,7 @@ public final class Queues {
     }
 
     /** For tests: the line that is logged for a message that fails to decode goes to the given consumer. */
-    Queues(SqsClient sqs, Consumer<String> errorLog) {
+    public Queues(SqsClient sqs, Consumer<String> errorLog) {
         this.sqs = sqs;
         this.errorLog = errorLog;
     }
@@ -54,6 +56,18 @@ public final class Queues {
     /** Creates the response queue of a task, with the default visibility timeout (30 seconds), and returns its URL. */
     public String createResponseQueue(QueueNames names, UUID taskId) {
         return sqs.createQueue(CreateQueueRequest.builder().queueName(names.response(taskId)).build()).queueUrl();
+    }
+
+    /**
+     * The URL of an existing queue by its name, or empty if there is no such queue (0020). It never creates the queue.
+     * Any other SDK exception reaches the caller.
+     */
+    public Optional<String> findQueueUrl(String queueName) {
+        try {
+            return Optional.of(sqs.getQueueUrl(GetQueueUrlRequest.builder().queueName(queueName).build()).queueUrl());
+        } catch (QueueDoesNotExistException e) {
+            return Optional.empty();
+        }
     }
 
     public void send(String queueUrl, Message message) {

@@ -214,6 +214,18 @@ When any call fails because the credentials have expired, the local application 
 - **WHEN** creating the bucket fails because the credentials have expired
 - **THEN** the message of expired credentials is printed, nothing else is created or sent, and the exit status is 1
 
+### Requirement: A permanent access failure stops the client
+
+When any call fails with an error code of a permanent access failure (a missing permission, or an access key that AWS does not know: `AccessDenied`, `AccessDeniedException`, `NotAuthorized`, `InvalidAccessKeyId`, `InvalidClientTokenId`), the local application SHALL stop as for expired credentials: print that AWS refused the credentials or the permissions with the error code, and that `terminate` was not sent if it was given, make no further call and no pause, and exit with status 1 (0020).
+
+#### Scenario: Permission denied while waiting
+- **WHEN** a receive in the waiting loop fails with `AccessDeniedException`
+- **THEN** the message says that AWS refused the credentials or the permissions, no pause is made and no further receive, no `terminate` is sent, and the exit status is 1
+
+#### Scenario: Permission denied while a text is read
+- **WHEN** the read of a text fails with `AccessDenied`
+- **THEN** the HTML build stops, no output file is written, and the message is the one above
+
 ## MODIFIED Requirements
 
 ### Requirement: An unusable summary file stops the client

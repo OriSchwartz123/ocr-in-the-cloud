@@ -11,6 +11,7 @@ import software.amazon.awssdk.services.s3.model.Delete;
 import software.amazon.awssdk.services.s3.model.DeleteBucketRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
+import software.amazon.awssdk.services.s3.model.NoSuchBucketException;
 import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
 import software.amazon.awssdk.services.s3.model.S3Object;
 import software.amazon.awssdk.services.sqs.SqsClient;
@@ -60,7 +61,7 @@ public final class AwsTestRun implements AutoCloseable {
     }
 
     /** For local tests, with fakes. */
-    AwsTestRun(String runId, String region, SqsClient sqs, S3Client s3) {
+    public AwsTestRun(String runId, String region, SqsClient sqs, S3Client s3) {
         this.runId = runId;
         this.region = region;
         this.sqs = sqs;
@@ -133,6 +134,15 @@ public final class AwsTestRun implements AutoCloseable {
     /** Creates the run's bucket in the region of the settings and records it, with its objects, for the cleanup. */
     public String createBucket() {
         storage.createBucketIfMissing(bucket(), region);
+        expectBucket();
+        return bucket();
+    }
+
+    /**
+     * Records the run's bucket for the cleanup without creating it, so that the code under test creates it itself.
+     * {@link #close()} deletes it with its objects, and does not fail if it was never created.
+     */
+    public void expectBucket() {
         String bucket = bucket();
         created.add(new Cleanup() {
             @Override
@@ -142,11 +152,14 @@ public final class AwsTestRun implements AutoCloseable {
 
             @Override
             public void run() {
-                deleteAllObjects(bucket);
-                s3.deleteBucket(DeleteBucketRequest.builder().bucket(bucket).build());
+                try {
+                    deleteAllObjects(bucket);
+                    s3.deleteBucket(DeleteBucketRequest.builder().bucket(bucket).build());
+                } catch (NoSuchBucketException e) {
+                    // the code under test failed before it created the bucket
+                }
             }
         });
-        return bucket;
     }
 
     private void recordQueue(String url) {
@@ -199,6 +212,24 @@ public final class AwsTestRun implements AutoCloseable {
                 }
                 failure.addSuppressed(new IllegalStateException("could not delete " + cleanup.describe(), e));
             }
+        }
+        // Queues that the code under test created (the client's response queue): every queue with the run's prefix.
+        try {
+            for (String url : sqs.listQueues(r -> r.queueNamePrefix(names.prefix())).queueUrls()) {
+                try {
+                    sqs.deleteQueue(r -> r.queueUrl(url));
+                } catch (RuntimeException e) {
+                    if (!AwsErrors.isQueueMissing(e)) {
+                        throw e;
+                    }
+                }
+            }
+        } catch (RuntimeException e) {
+            if (failure == null) {
+                failure = new IllegalStateException("cleanup of run " + runId + " failed; delete by hand what is "
+                        + "left with the prefix " + names.prefix());
+            }
+            failure.addSuppressed(new IllegalStateException("could not delete the other queues of the run", e));
         }
         sqs.close();
         s3.close();

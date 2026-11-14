@@ -52,6 +52,7 @@ public final class FakeS3 implements S3Client {
     private final Set<String> foreignBuckets = new HashSet<>();
     private final Set<String> undeletableKeys = new HashSet<>();
     private final Map<String, RuntimeException> failures = new HashMap<>();
+    private final Map<String, Integer> skips = new HashMap<>();
     private int pageSize = 1000;
     public final List<CreateBucketRequest> createRequests = new ArrayList<>();
     public final List<DeleteObjectsRequest> deleteObjectsRequests = new ArrayList<>();
@@ -87,11 +88,28 @@ public final class FakeS3 implements S3Client {
         return List.copyOf(buckets.get(bucket).keySet());
     }
 
+    /** The bytes of an object, or null if there is none. */
+    public synchronized byte[] bytes(String bucket, String key) {
+        TreeMap<String, byte[]> objects = buckets.get(bucket);
+        return objects == null ? null : objects.get(key);
+    }
+
     public synchronized void put(String bucket, String key, byte[] bytes) {
         buckets.computeIfAbsent(bucket, b -> new TreeMap<>()).put(key, bytes);
     }
 
+    /** The exception is thrown by the call of the named method after {@code calls} calls that succeed, once. */
+    public synchronized void failAfter(String method, int calls, RuntimeException error) {
+        failures.put(method, error);
+        skips.put(method, calls);
+    }
+
     private void maybeFail(String method) {
+        Integer skip = skips.get(method);
+        if (skip != null && skip > 0) {
+            skips.put(method, skip - 1);
+            return;
+        }
         RuntimeException error = failures.remove(method);
         if (error != null) {
             throw error;

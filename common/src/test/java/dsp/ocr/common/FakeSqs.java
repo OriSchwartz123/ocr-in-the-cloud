@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
 import software.amazon.awssdk.services.sqs.SqsClient;
 import software.amazon.awssdk.services.sqs.model.ChangeMessageVisibilityRequest;
 import software.amazon.awssdk.services.sqs.model.ChangeMessageVisibilityResponse;
@@ -15,6 +16,8 @@ import software.amazon.awssdk.services.sqs.model.DeleteMessageRequest;
 import software.amazon.awssdk.services.sqs.model.DeleteMessageResponse;
 import software.amazon.awssdk.services.sqs.model.DeleteQueueRequest;
 import software.amazon.awssdk.services.sqs.model.DeleteQueueResponse;
+import software.amazon.awssdk.services.sqs.model.GetQueueUrlRequest;
+import software.amazon.awssdk.services.sqs.model.GetQueueUrlResponse;
 import software.amazon.awssdk.services.sqs.model.ListQueuesRequest;
 import software.amazon.awssdk.services.sqs.model.ListQueuesResponse;
 import software.amazon.awssdk.services.sqs.model.Message;
@@ -33,6 +36,7 @@ import software.amazon.awssdk.services.sqs.model.SendMessageResponse;
  * is deleted, released (visibility 0) or made visible by the test.
  */
 public final class FakeSqs implements SqsClient {
+    private static final int MAX_RECEIVES = 1000;
     private static final String URL_PREFIX = "https://sqs.fake.amazonaws.com/000000000000/";
 
     private static final class Stored {
@@ -58,6 +62,9 @@ public final class FakeSqs implements SqsClient {
 
     private final Map<String, FakeQueue> queues = new LinkedHashMap<>();
     private final Map<String, RuntimeException> failures = new HashMap<>();
+    private final Map<String, Integer> skips = new HashMap<>();
+    private final List<Consumer<SendMessageRequest>> afterSendHooks = new ArrayList<>();
+    private final List<Consumer<ReceiveMessageRequest>> beforeReceiveHooks = new ArrayList<>();
     public final List<CreateQueueRequest> createRequests = new ArrayList<>();
     public final List<SendMessageRequest> sendRequests = new ArrayList<>();
     public final List<ReceiveMessageRequest> receiveRequests = new ArrayList<>();
@@ -90,7 +97,28 @@ public final class FakeSqs implements SqsClient {
         return List.copyOf(queues.keySet());
     }
 
+    /** The exception is thrown by the call of the named method after {@code calls} calls that succeed, once. */
+    public synchronized void failAfter(String method, int calls, RuntimeException error) {
+        failures.put(method, error);
+        skips.put(method, calls);
+    }
+
+    /** Runs after every successful send, in the thread of the sender: a test plays the manager with it. */
+    public synchronized void afterSend(Consumer<SendMessageRequest> hook) {
+        afterSendHooks.add(hook);
+    }
+
+    /** Runs at the start of every receive (after a failure set with failNext), before the queue is read. */
+    public synchronized void beforeReceive(Consumer<ReceiveMessageRequest> hook) {
+        beforeReceiveHooks.add(hook);
+    }
+
     private void maybeFail(String method) {
+        Integer skip = skips.get(method);
+        if (skip != null && skip > 0) {
+            skips.put(method, skip - 1);
+            return;
+        }
         RuntimeException error = failures.remove(method);
         if (error != null) {
             throw error;
@@ -122,6 +150,16 @@ public final class FakeSqs implements SqsClient {
     }
 
     @Override
+    public synchronized GetQueueUrlResponse getQueueUrl(GetQueueUrlRequest request) {
+        maybeFail("getQueueUrl");
+        String url = URL_PREFIX + request.queueName();
+        if (!queues.containsKey(url)) {
+            throw QueueDoesNotExistException.builder().message("The specified queue does not exist.").build();
+        }
+        return GetQueueUrlResponse.builder().queueUrl(url).build();
+    }
+
+    @Override
     public synchronized DeleteQueueResponse deleteQueue(DeleteQueueRequest request) {
         maybeFail("deleteQueue");
         queue(request.queueUrl());
@@ -135,6 +173,9 @@ public final class FakeSqs implements SqsClient {
         sendRequests.add(request);
         Stored stored = new Stored(request.messageBody());
         queue(request.queueUrl()).messages.add(stored);
+        for (Consumer<SendMessageRequest> hook : List.copyOf(afterSendHooks)) {
+            hook.accept(request);
+        }
         return SendMessageResponse.builder().messageId(stored.id).build();
     }
 
@@ -142,6 +183,13 @@ public final class FakeSqs implements SqsClient {
     public synchronized ReceiveMessageResponse receiveMessage(ReceiveMessageRequest request) {
         maybeFail("receiveMessage");
         receiveRequests.add(request);
+        if (receiveRequests.size() > MAX_RECEIVES) {
+            // The fakes do not wait, so a loop that never ends would fill the memory; fail the test instead.
+            throw new IllegalStateException("more than " + MAX_RECEIVES + " receives: a loop that never ends");
+        }
+        for (Consumer<ReceiveMessageRequest> hook : List.copyOf(beforeReceiveHooks)) {
+            hook.accept(request);
+        }
         FakeQueue queue = queue(request.queueUrl());
         for (Stored stored : queue.messages) {
             if (!stored.hidden) {

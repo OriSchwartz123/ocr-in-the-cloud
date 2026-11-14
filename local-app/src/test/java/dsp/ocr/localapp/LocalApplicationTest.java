@@ -1,14 +1,25 @@
 package dsp.ocr.localapp;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dsp.ocr.common.FakeS3;
+import dsp.ocr.common.FakeSqs;
+import dsp.ocr.common.MissingCredentialsException;
+import dsp.ocr.common.QueueNames;
+import dsp.ocr.common.Queues;
+import dsp.ocr.common.Storage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -85,9 +96,77 @@ class LocalApplicationTest {
         }
     }
 
+    // ---- client-aws-wiring, 9.1: the overload that is given the credentials check and the AWS session
+
+    private static final LocalApplication.SessionFactory NEVER = settings -> {
+        throw new AssertionError("the AWS session must not be opened");
+    };
+
+    private int runWith(String[] args, Path settingsFile, Runnable credentialsCheck, LocalApplication.SessionFactory sessions) {
+        return LocalApplication.run(args, settingsFile, err, credentialsCheck, sessions, duration -> { }, RunLog.SLF4J);
+    }
+
+    private static LocalApplication.AwsSession session(FakeSqs sqs, FakeS3 s3) {
+        ClientAws aws = new ClientAws(new Queues(sqs), new Storage(s3), QueueNames.SYSTEM, FakeManager.BUCKET, "us-east-1");
+        return new LocalApplication.AwsSession() {
+            @Override
+            public ClientAws aws() {
+                return aws;
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+    }
+
     @Test
-    void validInputReturnsZero() throws IOException {
-        assertEquals(0, LocalApplication.run(new String[] {input(), "out.html", "2", "5"}, settingsWithCap("9"), err));
+    void argumentAndSettingsErrorsMakeNoCallToAwsAndDoNotCheckCredentials() throws IOException {
+        Runnable failing = () -> {
+            throw new AssertionError("the credentials must not be checked");
+        };
+        assertEquals(1, runWith(new String[] {input(), "out.html", "2"}, dir.resolve("none.properties"), failing, NEVER));
+        assertEquals(1, runWith(new String[] {input(), "out.html", "2", "5"}, settingsWithCap("25"), failing, NEVER));
+    }
+
+    @Test
+    void noCredentialsForTheProfileStopsBeforeAnyCallEvenWithTerminate() throws IOException {
+        Runnable check = () -> {
+            throw new MissingCredentialsException("no AWS credentials were found in the credentials file for the "
+                    + "profile 'my-profile'; copy them from AWS Details", new RuntimeException());
+        };
+        int status = runWith(new String[] {input(), "out.html", "2", "5", "terminate"}, settingsWithCap("9"), check, NEVER);
+        assertEquals(1, status);
+        assertTrue(err().contains("profile 'my-profile'"), err());
+        assertTrue(err().contains("AWS Details"), err());
+    }
+
+    @Test
+    void validInputRunsAWholeTaskOnTheFakesAndReturnsZero() throws IOException {
+        FakeSqs sqs = new FakeSqs();
+        FakeS3 s3 = new FakeS3();
+        FakeManager manager = new FakeManager(sqs, s3).install();
+        Path out = dir.resolve("out.html");
+        int status = runWith(new String[] {input(), out.toString(), "2", "5"}, settingsWithCap("9"), () -> { },
+                settings -> session(sqs, s3));
+        assertEquals(0, status);
         assertEquals("", err());
+        assertTrue(Files.readString(out, StandardCharsets.UTF_8).contains("<img src=\"http://x/1.png\">"));
+        assertEquals(List.of(), sqs.queueUrls().stream().filter(u -> u.contains("response")).toList());
+        assertNotNull(manager.newTask);
+    }
+
+    @Test
+    void twoRunsGetDifferentTaskIds() throws IOException {
+        Set<UUID> ids = new HashSet<>();
+        for (int i = 0; i < 2; i++) {
+            FakeSqs sqs = new FakeSqs();
+            FakeS3 s3 = new FakeS3();
+            FakeManager manager = new FakeManager(sqs, s3).install();
+            assertEquals(0, runWith(new String[] {input(), dir.resolve("out" + i + ".html").toString(), "2", "5"},
+                    settingsWithCap("9"), () -> { }, settings -> session(sqs, s3)));
+            ids.add(manager.newTask.taskId());
+        }
+        assertEquals(2, ids.size());
     }
 }

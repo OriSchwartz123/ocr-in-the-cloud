@@ -27,6 +27,29 @@ class QueuesTest {
     private final List<String> errorLog = new ArrayList<>();
     private final Queues queues = new Queues(sqs, errorLog::add);
 
+    // ---- findQueueUrl (client-aws-wiring, 3.1)
+
+    @Test
+    void findQueueUrlGivesTheUrlThatCreationReturned() {
+        String url = queues.createInputQueue(QueueNames.SYSTEM);
+        assertEquals(Optional.of(url), queues.findQueueUrl(QueueNames.SYSTEM.input()));
+    }
+
+    @Test
+    void findQueueUrlOfAMissingQueueIsEmptyAndCreatesNothing() {
+        assertEquals(Optional.empty(), queues.findQueueUrl(QueueNames.SYSTEM.input()));
+        assertEquals(List.of(), sqs.queueUrls());
+        assertEquals(0, sqs.createRequests.size());
+    }
+
+    @Test
+    void findQueueUrlLetsOtherExceptionsThrough() {
+        queues.createInputQueue(QueueNames.SYSTEM);
+        RuntimeException failure = software.amazon.awssdk.core.exception.SdkClientException.create("network down");
+        sqs.failNext("getQueueUrl", failure);
+        assertSame(failure, assertThrows(RuntimeException.class, () -> queues.findQueueUrl(QueueNames.SYSTEM.input())));
+    }
+
     // ---- create, send, delete, release, deleteQueue (4.3)
 
     @Test

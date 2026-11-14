@@ -62,6 +62,35 @@ class AwsTestRunTest {
         assertEquals(1, s3.bucketNames().size());
     }
 
+    /** Task 10.1 of client-aws-wiring: what the code under test creates is deleted too, also when the test failed. */
+    @Test
+    void aQueueAndABucketCreatedByOtherCodeAreDeletedAlsoWhenTheTestFailed() {
+        AssertionError thrown = assertThrows(AssertionError.class, () -> {
+            try (AwsTestRun run = run()) {
+                run.expectBucket();
+                // "the client" creates them by its own calls, not through the run
+                new Queues(sqs).createResponseQueue(run.names(), UUID.randomUUID());
+                new Storage(s3).createBucketIfMissing(run.bucket(), "us-east-1");
+                s3.put(run.bucket(), "tasks/x/a", new byte[] {1});
+                new Queues(sqs).createInputQueue(new QueueNames("another-prefix"));
+                throw new AssertionError("the test failed");
+            }
+        });
+        assertEquals(0, thrown.getSuppressed().length);
+        assertTrue(s3.bucketNames().isEmpty());
+        // only the queue with another prefix is kept
+        assertEquals(1, sqs.queueUrls().size());
+        assertTrue(sqs.queueUrls().get(0).endsWith("/another-prefix-input"));
+    }
+
+    @Test
+    void anExpectedBucketThatWasNeverCreatedIsNotAFailure() {
+        try (AwsTestRun run = run()) {
+            run.expectBucket();
+        }
+        assertTrue(s3.bucketNames().isEmpty());
+    }
+
     @Test
     void aQueueThatTheTestAlreadyDeletedIsNotAFailure() {
         try (AwsTestRun run = run()) {

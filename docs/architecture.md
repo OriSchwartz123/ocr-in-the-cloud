@@ -7,35 +7,37 @@ Built only from the decisions in `docs/decisions/`. Terms follow `docs/glossary.
 ### Local application (client)
 
 Startup:
-1. Checks its arguments before any call to AWS, including the output file: `outputFileName` is not empty, its folder exists (the client does not create it), it is not an existing folder, and it is not the same file as `inputFileName`. Why: a mistake in the output path would otherwise be found only at the end, after the whole task has run. Then gets its permissions from the standard AWS credentials file on the computer. (0009, 0019)
+1. Checks its arguments before any call to AWS, including the output file: `outputFileName` is not empty, its folder exists (the client does not create it), it is not an existing folder, and it is not the same file as `inputFileName`. Why: a mistake in the output path would otherwise be found only at the end, after the whole task has run. Then gets its permissions from the standard AWS credentials file on the computer, and checks once, before its first call to AWS, that the file has credentials for the profile (`default`, or the one named by `AWS_PROFILE`). If there are none, it prints which profile, says to copy them from AWS Details, and exits with status 1, without a call to AWS and without trying `terminate`. The check does not find credentials that have expired; the first call does. (0009, 0019, 0020)
 2. Generates a UUID, used for the task ID and for the name of its response queue. (0005)
 3. Creates the bucket and the shared input queue if they do not exist. Why: this way the client can send its task even before a manager has started up. (0001, 0006)
-4. Uploads the input file to `tasks/<task ID>/` in the bucket. (0006)
+4. Uploads the input file to the key `tasks/<task ID>/input.txt` in the bucket. The local file name is not in the key; the client logs it. (0006)
 5. Creates its response queue. Why: its queue URL goes inside the new task message. (0001, 0005)
-6. Reads the managers' tags to check whether there is an available manager: running, not shutting down, with a live heartbeat and with free capacity. If there is one, it does not launch a manager. (0002)
-7. If there is no available manager, counts all of the system's running instances in EC2. Why: excess instances are launched and only then shut down, and 20 instances deactivate the account. (0003)
-8. If there is a free slot under the global instance cap, launches a manager, with `LabInstanceProfile`, with shutdown from inside set to terminate, and with this client's worker-files-n and manager-clients-n. If the cap is full, reports that the system is full and that it should be tried again later, and exits. (0003, 0004, 0008, 0009)
-9. If launching the manager fails, reports that the launch failed and that it should be tried again later, and exits. (0003)
+6. (Not built yet: `ec2-deployment`.) Reads the managers' tags to check whether there is an available manager: running, not shutting down, with a live heartbeat and with free capacity. If there is one, it does not launch a manager. (0002)
+7. (Not built yet: `ec2-deployment`.) If there is no available manager, counts all of the system's running instances in EC2. Why: excess instances are launched and only then shut down, and 20 instances deactivate the account. (0003)
+8. (Not built yet: `ec2-deployment`.) If there is a free slot under the global instance cap, launches a manager, with `LabInstanceProfile`, with shutdown from inside set to terminate, and with this client's worker-files-n and manager-clients-n. If the cap is full, reports that the system is full and that it should be tried again later, and exits. (0003, 0004, 0008, 0009)
+9. (Not built yet: `ec2-deployment`.) If launching the manager fails, reports that the launch failed and that it should be tried again later, and exits. (0003)
 10. Sends the new task message to the shared input queue. (0001, 0005)
 
 Waiting:
-1. Receives from its response queue, with long polling of 20 seconds. (0007)
-2. From time to time, checks that there is at least one live manager, and if there is none, launches one, subject to the cap. Why: after `terminate`, or if all the managers crashed, a task could get stuck in the shared input queue with no manager to receive it. (0008)
+1. Receives from its response queue, with long polling of 20 seconds. A done message of another task is logged and deleted, and the client goes on waiting. If the response queue no longer exists, the client stops with a message and status 1. (0007, 0012, 0020)
+2. (Not built yet: `scaling-and-lifecycle`.) From time to time, checks that there is at least one live manager, and if there is none, launches one, subject to the cap. Why: after `terminate`, or if all the managers crashed, a task could get stuck in the shared input queue with no manager to receive it. (0008)
 
 Shutdown:
 1. Receives the done message, and does not delete it yet. (0007)
-2. Downloads the summary file. (0006)
+2. Downloads the summary file from the location in the done message. A summary file that does not exist, or is not valid UTF-8, is a broken summary file: the message names the bucket and the key, and no output is written. (0006, 0018, 0020)
 3. Reads and checks the whole summary file before anything is written; if it is unusable (an invalid line, or line numbers that repeat or decrease), stops with an error that names the line of the file, and writes no output. Then reads the texts one at a time and builds the HTML in the format of `samples/output-example.html`, in UTF-8, escaping every text: a successful line is the image and its text, with the line breaks at the end of the text removed and every other line break shown as `<br>`; a failed line is the image link and the short description of the exception, without an image; a text that does not exist is shown as `text missing`, and a text that cannot be read, including invalid UTF-8, as `text unreadable`, and the rest of the output is written as usual. The HTML is written to a temporary file in the folder of `outputFileName` and renamed when it is complete, replacing an existing file. Why escaping: OCR text can contain characters that break HTML. Why a temporary file: a crash never leaves a half-written output. (0006, 0017, 0018, 0019)
 4. Deletes the done message. Why only now: delete only after processing, the same principle as at the worker and the manager. (0007)
    - If building the HTML fails (steps 2 and 3), steps 4 to 6 are not done: the done message, the response queue and the task folder stay for debugging. Steps 7 and 8 are done if `terminate` was given. The client prints what failed and what it left in AWS, with a different message for a broken summary file and for a file that could not be written, and exits with status 1. (0007, 0020)
 5. Deletes its response queue. (0001, 0007)
 6. Deletes its task folder from S3. (0006)
-7. If `terminate` was given, sends a `terminate` message to the shared input queue. (0005, 0008)
-8. If `terminate` was given, tags all manager instances as "marked for shutdown". The client is the only component that writes to this tag key. Why: with a shared input queue, the message reaches only one manager; tags reach every manager. (0008)
+7. If `terminate` was given, sends a `terminate` message, whose client ID is the task ID, to the shared input queue at the end of the run, whatever failed before, except after expired credentials. If the run failed before the client had the URL of the shared input queue, it looks the URL up by the queue's name and never creates the queue; if the queue does not exist, `terminate` is not sent and the log says why. (0005, 0008, 0020)
+8. (Not built yet: `scaling-and-lifecycle`.) If `terminate` was given, tags all manager instances as "marked for shutdown". The client is the only component that writes to this tag key. Why: with a shared input queue, the message reaches only one manager; tags reach every manager. (0008)
 
 Failures:
 - A call to SQS, S3 or EC2 that fails is retried by the retry strategy of the SDK, `RetryMode.STANDARD` with three attempts in total, set explicitly when the client of the SDK is created, and not by loops of our own. After the SDK has given up: a text that cannot be read from S3 becomes `text unreadable`; the loop that waits for the done message waits 20 seconds and goes on to the next round; any other step stops the client with a message and exit status 1. (0020)
-- Credentials that have expired: the client prints that they have expired and that a new session has to be started and the client run again, and exits with status 1, without a retry. (0020)
+- Credentials that have expired: the client prints that they have expired and that a new session has to be started and the client run again, and that `terminate` was not sent if it was given, and exits with status 1, without a retry and without any further call. (0020)
+- A permanent access failure (a missing permission, an access key that AWS does not know) stops the client the same way, with a message that says that AWS refused the credentials or the permissions and that a retry would not change it: such an error does not change in the next round, as a permanent error at the worker (0013). (0020)
+- Every failure message says what failed and why, and lists what the client left in AWS (its response queue, its task folder and the done message, as far as they were created and not yet deleted). The shared bucket and the shared input queue are never listed. If the output file was written and a step of the cleanup failed, the message says so and the file stays. (0020)
 - A client that crashed is not resumed; it is run again as a new task. (0020)
 
 Does not:

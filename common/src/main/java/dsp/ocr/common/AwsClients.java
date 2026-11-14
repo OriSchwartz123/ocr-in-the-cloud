@@ -4,7 +4,9 @@ import java.util.function.Consumer;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.InstanceProfileCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.ProfileCredentialsProvider;
+import software.amazon.awssdk.core.exception.SdkClientException;
 import software.amazon.awssdk.core.retry.RetryMode;
+import software.amazon.awssdk.profiles.ProfileFileSystemSetting;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.S3ClientBuilder;
@@ -47,6 +49,31 @@ public final class AwsClients {
                 .overrideConfiguration(o -> o.retryStrategy(RetryMode.STANDARD));
         customizer.accept(builder);
         return builder.build();
+    }
+
+    /**
+     * Checks, before the first call to AWS, that the credentials file has credentials for the profile (0009). It reads
+     * the local file only and makes no call to AWS, so credentials that have expired pass it. The credentials it
+     * resolves are dropped at once and never printed. For the instance profile there is nothing to check here.
+     *
+     * @throws MissingCredentialsException if there are none; the message names the profile
+     */
+    public static void requireCredentials(CredentialsSource source) {
+        if (source == CredentialsSource.CREDENTIALS_FILE) {
+            try (ProfileCredentialsProvider provider = ProfileCredentialsProvider.create()) {
+                requireCredentials(provider, ProfileFileSystemSetting.AWS_PROFILE.getStringValueOrThrow());
+            }
+        }
+    }
+
+    /** For tests: a provider on a credentials file in a temporary folder, and the profile name it reads. */
+    static void requireCredentials(AwsCredentialsProvider provider, String profileName) {
+        try {
+            provider.resolveCredentials();
+        } catch (SdkClientException e) {
+            throw new MissingCredentialsException("no AWS credentials were found in the credentials file for the profile '"
+                    + profileName + "'; copy them from AWS Details (AWS Academy) into the credentials file", e);
+        }
     }
 
     private static AwsCredentialsProvider provider(CredentialsSource source) {

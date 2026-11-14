@@ -35,6 +35,10 @@
 
 - "`terminate` after any failure" sends `terminate` at the end whatever failed, a step at startup included. The client gets the URL of the shared input queue when it creates the queue at startup, after the bucket. If the run failed before that, it has no URL to send to. Raised as Q6 in the `client-aws-wiring` proposal.
 
+### A permanent access failure
+
+- "Retries" and "Credentials that expired" treat only expired credentials as a failure that the client stops on. `AccessDenied` in the waiting loop would be treated as any other failure of a round: a pause of 20 seconds and the next round, for ever, though it does not change in the next round. Found in the review of `client-aws-wiring`, when the waiting loop was examined for a path that never ends.
+
 ## Decision
 
 ### Resuming after a crash
@@ -101,6 +105,14 @@
 - If the queue does not exist, the client does not send `terminate`. It logs that `terminate` was not sent and why: the shared input queue does not exist. The exit status stays 1.
 - If looking the URL up fails for another reason, it is a failure to send `terminate`, as in "`terminate` after any failure". Expired credentials still stop everything, as there.
 
+### A permanent access failure
+
+- A permanent access failure is a failure to which the client's credentials or permissions give the same answer every time: an error code of a missing permission, or of an access key that AWS does not know. It stops the client like expired credentials do:
+  - The client prints that AWS refused the credentials or the permissions, with the exception class, the error code and the message, and that a retry would not change it.
+  - It makes no further call, does not try `terminate`, says that `terminate` was not sent if it was given, lists what it left in AWS, and exits with status 1.
+  - This holds in every step, including the waiting loop and the read of a text, as for expired credentials.
+- The codes are those that the documentation of AWS lists, and no other: for SQS (page "Common errors") `AccessDeniedException`, `NotAuthorized` and `InvalidClientTokenId`; for S3 (reference "Error") `AccessDenied` and `InvalidAccessKeyId`. Expired credentials keep their own code, `ExpiredToken` (0020, "Credentials that expired"), and their own message, because the user's action is different: a new session, and not a change of permissions.
+
 ## Why
 
 ### Resuming after a crash
@@ -163,6 +175,12 @@
 - The tag of 0008 is what reaches every manager; the message is kept only because the assignment defines it (0008).
 - A shutdown action does not create infrastructure.
 
+### A permanent access failure
+
+- An error that will not change in the next round is permanent, and a retry only delays the answer. This is the division that the worker makes between a permanent and a transient error (0013): a permanent one ends at once, a transient one gets another chance. A missing permission and an unknown access key are permanent in that sense, as expired credentials are.
+- Without it, a client with a missing permission waits for ever in the waiting loop, with one warning every 20 seconds (0008: the loop has no end of its own), and the user is not told what is wrong.
+- The same stop for the three kinds keeps one rule for the client: a failure that credentials or permissions cause is one that only the user can fix, outside the client.
+
 ## Options considered and rejected
 
 ### Resuming after a crash
@@ -224,6 +242,13 @@
 - Creating the queue again, as at startup, only to get its URL: the call is idempotent and the message is always sent, but a shutdown action would create a queue that no manager reads, and the message would wait in it until the cleanup script.
 - Not trying at all when the URL is not known: the fewest calls, but `terminate` would not be sent even when the queue exists.
 
+### A permanent access failure
+
+- Treating `AccessDenied` as any other failure of a round: the client waits for ever, as above.
+- Stopping on every 4xx error: a code such as `SlowDown` or `ThrottlingException` can change in the next round, and the SDK's retry strategy already handles it.
+- Adding `UnrecognizedClientException`: it is on neither the SQS page nor the S3 reference that were read, so it is not in the set. If a run prints it, it is added with its test, as for the code of expired credentials.
+- Adding `InvalidToken`, `InvalidSecurity`, `SignatureDoesNotMatch` and `IncompleteSignature` (S3 and SQS pages): they describe a malformed or wrongly signed request or token, not the account's permissions; not decided here.
+
 ## Consequences
 
 - The retry strategy of every client is a line in its creation code, and the README can state its value: standard, three attempts. The policy that a client really uses is checked in the first run against SDK 2.57.0 (the roadmap, `sqs-s3-plumbing`).
@@ -259,3 +284,9 @@
 ### `terminate` when the URL of the shared input queue is not known
 
 - One more SQS call in the shared code: looking a queue URL up by its name, with its own local test and a check against AWS of what it throws for a queue that does not exist (`client-aws-wiring`).
+
+### A permanent access failure
+
+- `AwsErrors.isPermanentAccessFailure` and its set of codes, in the shared code; the client treats it like `isExpiredCredentials` in every step (`client-aws-wiring`).
+- S3 answers `AccessDenied`, and not `NoSuchKey`, for a key that does not exist when the caller has no permission to list the bucket. With such a permission missing, the first read of a text or of the summary file stops the client, and does not give `text missing`. The lab role is not expected to lack it; it is checked when the client runs against the real system (`ec2-deployment`).
+- A real error code of SQS or S3 that is not in the set is treated as any other failure: in the waiting loop, a pause and the next round, with the code in the log line, so it can be seen and added.

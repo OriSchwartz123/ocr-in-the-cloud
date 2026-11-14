@@ -12,18 +12,40 @@ public final class AwsErrors {
      */
     static final Set<String> EXPIRED_CREDENTIALS_CODES = Set.of("ExpiredToken");
 
+    /**
+     * The error codes of a permanent access failure (0020): a code that a retry cannot change. Each is on the AWS
+     * pages of errors: SQS "Common errors" (AccessDeniedException, NotAuthorized, InvalidClientTokenId) and the S3
+     * "Error" reference (AccessDenied, InvalidAccessKeyId). UnrecognizedClientException is on neither page.
+     */
+    static final Set<String> PERMANENT_ACCESS_CODES = Set.of(
+            "AccessDenied", "AccessDeniedException", "NotAuthorized", "InvalidAccessKeyId", "InvalidClientTokenId");
+
     private AwsErrors() {
     }
 
-    /** True if the exception, or one of its causes, is an AWS error with a code of expired credentials. */
-    public static boolean isExpiredCredentials(Throwable error) {
+    /** True if the exception, or one of its causes, is an AWS error with a code of a permanent access failure. */
+    public static boolean isPermanentAccessFailure(Throwable error) {
+        return hasCode(error, PERMANENT_ACCESS_CODES);
+    }
+
+    /** True for expired credentials and for a permanent access failure: the run stops and sends nothing more (0020). */
+    public static boolean isCredentialsOrAccessFailure(Throwable error) {
+        return isExpiredCredentials(error) || isPermanentAccessFailure(error);
+    }
+
+    private static boolean hasCode(Throwable error, Set<String> codes) {
         for (Throwable t = error; t != null; t = t.getCause() == t ? null : t.getCause()) {
             if (t instanceof AwsServiceException e && e.awsErrorDetails() != null
-                    && EXPIRED_CREDENTIALS_CODES.contains(e.awsErrorDetails().errorCode())) {
+                    && codes.contains(e.awsErrorDetails().errorCode())) {
                 return true;
             }
         }
         return false;
+    }
+
+    /** True if the exception, or one of its causes, is an AWS error with a code of expired credentials. */
+    public static boolean isExpiredCredentials(Throwable error) {
+        return hasCode(error, EXPIRED_CREDENTIALS_CODES);
     }
 
     /** True if the exception, or one of its causes, is SQS's modeled "queue does not exist" exception. */

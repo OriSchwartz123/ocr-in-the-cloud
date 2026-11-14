@@ -46,4 +46,30 @@ class AwsErrorsTest {
         assertFalse(AwsErrors.isQueueMissing(SqsException.builder().message("other").build()));
         assertFalse(AwsErrors.isQueueMissing(SdkClientException.create("no route to host")));
     }
+
+    @Test
+    void documentedAccessCodesArePermanentAccessFailures() {
+        for (String code : new String[] {"AccessDenied", "AccessDeniedException", "NotAuthorized",
+            "InvalidAccessKeyId", "InvalidClientTokenId"}) {
+            assertTrue(AwsErrors.isPermanentAccessFailure(withCode(code)), code);
+            assertTrue(AwsErrors.isCredentialsOrAccessFailure(withCode(code)), code);
+            assertFalse(AwsErrors.isExpiredCredentials(withCode(code)), code);
+        }
+        assertTrue(AwsErrors.isPermanentAccessFailure(new RuntimeException("wrapper", withCode("AccessDenied"))));
+    }
+
+    @Test
+    void expiredCredentialsAreBothButAnythingElseIsNeither() {
+        assertTrue(AwsErrors.isCredentialsOrAccessFailure(withCode("ExpiredToken")));
+        assertFalse(AwsErrors.isPermanentAccessFailure(withCode("ExpiredToken")));
+        for (String code : new String[] {"InternalError", "ThrottlingException", "ServiceUnavailable", "SlowDown"}) {
+            assertFalse(AwsErrors.isCredentialsOrAccessFailure(withCode(code)), code);
+        }
+        assertFalse(AwsErrors.isCredentialsOrAccessFailure(SdkClientException.create("no route to host")));
+        assertFalse(AwsErrors.isCredentialsOrAccessFailure(withNoDetails()));
+    }
+
+    private static AwsServiceException withNoDetails() {
+        return AwsServiceException.builder().message("no details").build();
+    }
 }
