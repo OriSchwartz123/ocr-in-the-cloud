@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import software.amazon.awssdk.awscore.exception.AwsErrorDetails;
 import software.amazon.awssdk.awscore.exception.AwsServiceException;
 import software.amazon.awssdk.core.exception.SdkClientException;
+import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.sqs.model.QueueDoesNotExistException;
 import software.amazon.awssdk.services.sqs.model.SqsException;
 
@@ -24,6 +25,16 @@ class AwsErrorsTest {
     @Test
     void expiredTokenAsACauseIsExpiredCredentials() {
         assertTrue(AwsErrors.isExpiredCredentials(new RuntimeException("wrapper", withCode("ExpiredToken"))));
+    }
+
+    @Test
+    void expiredTokenAsSqsAndS3ReturnItIsExpiredCredentials() {
+        // The real answers, recorded on 2026-11-14: SQS ListQueues gives 403, S3 ListBuckets gives 400.
+        AwsErrorDetails details = AwsErrorDetails.builder().errorCode("ExpiredToken").build();
+        assertTrue(AwsErrors.isExpiredCredentials(
+                SqsException.builder().statusCode(403).message("expired").awsErrorDetails(details).build()));
+        assertTrue(AwsErrors.isExpiredCredentials(
+                S3Exception.builder().statusCode(400).message("expired").awsErrorDetails(details).build()));
     }
 
     @Test

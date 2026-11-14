@@ -7,8 +7,9 @@ import software.amazon.awssdk.services.sqs.model.QueueDoesNotExistException;
 /** Recognizes the two AWS errors that callers treat differently from a network failure (design D7). */
 public final class AwsErrors {
     /**
-     * The error codes of expired credentials. EXPECTED, NOT VERIFIED: task 8.3 of sqs-s3-plumbing checks the real
-     * codes of SQS and S3 and updates this set and its test if a code is different (0020).
+     * The error codes of expired credentials. VERIFIED on 2026-11-14 against the real SQS ({@code ListQueues}, HTTP
+     * 403) and S3 ({@code ListBuckets}, HTTP 400) with SDK 2.57.0: both return {@code ExpiredToken}
+     * (docs/experiments/aws-environment-test.md, 0020).
      */
     static final Set<String> EXPIRED_CREDENTIALS_CODES = Set.of("ExpiredToken");
 

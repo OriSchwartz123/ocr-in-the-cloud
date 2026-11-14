@@ -300,7 +300,7 @@
 - The retry strategy of every client is a line in its creation code, and the README can state its value: standard, three attempts. The policy that a client really uses is checked in the first run against SDK 2.57.0 (the roadmap, `sqs-s3-plumbing`).
 - The waiting loop has no end of its own: with a failure that persists (for example, the network is down), it logs one failure every 20 seconds and keeps going until the network returns or the user stops it. This follows 0008 (no fixed timeout at the client); the timeout proportional to the input is in `docs/improvements.md`.
 - After a failed HTML build the account holds a queue, a task folder and a done message that only the cleanup script, or the user, removes.
-- The error code that SQS and S3 return for expired credentials has to be verified against the real services in `sqs-s3-plumbing` (`docs/open-questions.md`, "Verify in the lab or in the documentation").
+- The error code that SQS and S3 return for expired credentials was verified against the real services on 2026-11-14: both return `ExpiredToken` (SQS with HTTP 403, S3 with HTTP 400), as expected. The client recognizes the code and not the status. The run is in `docs/experiments/aws-environment-test.md`.
 
 ### The retry strategy of every component
 

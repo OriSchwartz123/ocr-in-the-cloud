@@ -91,6 +91,22 @@ Date: 2026-11-14. Region `us-east-1`, SDK 2.57.0, credentials from the standard 
 
 - Not done here; moved to `client-aws-wiring` (`docs/roadmap.md`, item 5). The profile `expired-check` was used with `ExpiredCredentialsAwsTest`, and both calls (SQS `ListQueues`, S3 `ListBuckets`) succeeded, so its credentials were still valid. The test needs credentials that have really expired.
 
+#### Done on 2026-11-14, with credentials that had really expired
+
+Region `us-east-1`, SDK 2.57.0, `AWS_PROFILE=expired-check`, run with `mvnw.cmd -Paws-tests verify`.
+
+- `ExpiredCredentialsAwsTest` (read-only):
+  - SQS `ListQueues`: `SqsException`, code `ExpiredToken`, HTTP 403, `isExpiredCredentials=true`.
+  - S3 `ListBuckets`: `S3Exception`, code `ExpiredToken`, HTTP 400, `isExpiredCredentials=true`.
+- `ClientExpiredCredentialsAwsTest` (the whole client, with `terminate` given), status 1, and the client printed:
+  ```
+  Error: the AWS credentials have expired (creating the bucket).
+  Start a new session (AWS Details), update the credentials file and run the client again.
+  terminate was not sent.
+  Nothing was left in AWS.
+  ```
+- Meaning: the code is the expected `ExpiredToken`, so `AwsErrors.EXPIRED_CREDENTIALS_CODES` and 0020 keep their content. The two services differ in the HTTP status (403 and 400), so the code, and not the status, is what the client recognizes. A test with both statuses is in `AwsErrorsTest`.
+
 ## The code of an invalid receipt handle (task 9.1 of `worker-loop`)
 
 Date: 2026-11-14. Region `us-east-1`, SDK 2.57.0, credentials from the standard credentials file. Run with `mvnw.cmd -Paws-tests verify` (`WorkerLoopAwsTest`, `theCodesOfAnExtensionWithAHandleThatIsNoLongerValidAreRecognized`).
