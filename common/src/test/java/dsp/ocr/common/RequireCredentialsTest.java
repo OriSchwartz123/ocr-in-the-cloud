@@ -65,8 +65,24 @@ class RequireCredentialsTest {
         }
     }
 
+
+    // ---- the instance profile (worker-loop, 3.4)
+
     @Test
-    void theInstanceProfileSourceIsNotChecked() {
-        assertDoesNotThrow(() -> AwsClients.requireCredentials(CredentialsSource.INSTANCE_PROFILE));
+    void aFailingInstanceProfileGivesTheExceptionThatNamesLabInstanceProfileAndNoKey() {
+        software.amazon.awssdk.auth.credentials.AwsCredentialsProvider failing = () -> {
+            throw software.amazon.awssdk.core.exception.SdkClientException.create("Unable to load credentials " + SECRET_MARKER);
+        };
+        MissingCredentialsException e = assertThrows(MissingCredentialsException.class,
+                () -> AwsClients.requireInstanceProfile(failing));
+        assertTrue(e.getMessage().contains("LabInstanceProfile"), e.getMessage());
+        assertFalse(e.getMessage().contains(SECRET_MARKER));
+    }
+
+    @Test
+    void anInstanceProfileThatResolvesPasses() {
+        software.amazon.awssdk.auth.credentials.AwsCredentialsProvider ok = () ->
+                software.amazon.awssdk.auth.credentials.AwsBasicCredentials.create("AAAA", SECRET_MARKER);
+        assertDoesNotThrow(() -> AwsClients.requireInstanceProfile(ok));
     }
 }

@@ -16,10 +16,16 @@ public final class ImageProcessor {
 
     private final ImageDownloader downloader;
     private final TextRecognizer recognizer;
+    private final WorkerLog log;
 
     public ImageProcessor(ImageDownloader downloader, TextRecognizer recognizer) {
+        this(downloader, recognizer, WorkerLog.of(LOG));
+    }
+
+    ImageProcessor(ImageDownloader downloader, TextRecognizer recognizer, WorkerLog log) {
         this.downloader = downloader;
         this.recognizer = recognizer;
+        this.log = log;
     }
 
     public ImageOutcome process(String link) {
@@ -35,12 +41,16 @@ public final class ImageProcessor {
             // load later, or another worker, may succeed.
             outcome = new ImageOutcome.TransientError("out of memory");
         } catch (Throwable e) {
+            if (!ErrorClassifier.isRecognized(e)) {
+                // An unknown exception is transient by 0007, and may be a bug: its stack trace is the only clue (worker-loop, P3).
+                log.error("unexpected exception while processing " + link, e);
+            }
             outcome = ErrorClassifier.classifyException(e);
         } finally {
             deleteQuietly(file);
         }
         if (!(outcome instanceof ImageOutcome.Success)) {
-            LOG.warn("image {} ended with {}", link, outcome);
+            log.warn("image " + link + " ended with " + outcome);
         }
         return outcome;
     }

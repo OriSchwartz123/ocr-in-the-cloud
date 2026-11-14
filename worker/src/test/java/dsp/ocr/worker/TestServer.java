@@ -16,7 +16,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * A local HTTP server for the tests (design D6): no internet. One path per case. Paths:
- * /image.png, /redirect, /status/{code}, /html, /empty, /big-content-length, /big-no-length.
+ * /image.png, /slow, /redirect, /status/{code}, /html, /empty, /big-content-length, /big-no-length.
  * The stalled and truncated cases need raw sockets: see {@link #stalledServer} and {@link #truncatedServer}.
  */
 final class TestServer implements AutoCloseable {
@@ -26,6 +26,8 @@ final class TestServer implements AutoCloseable {
     /** Bytes of the 20 MB and the unlimited bodies that the server managed to write before the client went away. */
     final AtomicLong bigContentLengthBytesWritten = new AtomicLong();
     final AtomicLong bigNoLengthBytesWritten = new AtomicLong();
+    /** /slow answers with the image only after this latch is counted down (or after 60 seconds, so no test hangs). */
+    final CountDownLatch slowGate = new CountDownLatch(1);
 
     TestServer(byte[] image) throws IOException {
         server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
@@ -36,6 +38,14 @@ final class TestServer implements AutoCloseable {
             return t;
         }));
         server.createContext("/image.png", ex -> reply(ex, 200, "image/png", image));
+        server.createContext("/slow", ex -> {
+            try {
+                slowGate.await(60, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            reply(ex, 200, "image/png", image);
+        });
         server.createContext("/redirect", ex -> {
             ex.getResponseHeaders().add("Location", "/image.png");
             ex.sendResponseHeaders(301, -1);

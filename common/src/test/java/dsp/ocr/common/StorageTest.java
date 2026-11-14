@@ -101,4 +101,31 @@ class StorageTest {
                 () -> storage.deleteFolder("b", "tasks/ID/"));
         assertTrue(error.getMessage().contains("tasks/ID/b"), error.getMessage());
     }
+
+    // ---- uploadText (worker-loop, 3.1)
+
+    @Test
+    void uploadTextStoresExactlyTheUtf8BytesWithTheContentType() {
+        storage.createBucketIfMissing("b", "us-east-1");
+        String text = "שלום €";
+        storage.uploadText(new S3Location("b", "tasks/x/texts/7.txt"), text);
+        assertArrayEquals(text.getBytes(StandardCharsets.UTF_8), s3.bytes("b", "tasks/x/texts/7.txt"));
+        assertEquals("text/plain; charset=utf-8", s3.putRequests.get(0).contentType());
+    }
+
+    @Test
+    void uploadTextOfAnEmptyTextGivesAnEmptyObject() {
+        storage.createBucketIfMissing("b", "us-east-1");
+        storage.uploadText(new S3Location("b", "k"), "");
+        assertArrayEquals(new byte[0], s3.bytes("b", "k"));
+    }
+
+    @Test
+    void aSecondUploadTextToTheSameKeyReplacesTheFirst() {
+        storage.createBucketIfMissing("b", "us-east-1");
+        storage.uploadText(new S3Location("b", "k"), "first");
+        storage.uploadText(new S3Location("b", "k"), "second");
+        assertArrayEquals("second".getBytes(StandardCharsets.UTF_8), s3.bytes("b", "k"));
+        assertEquals(1, s3.keys("b").size());
+    }
 }

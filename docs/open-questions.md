@@ -11,7 +11,6 @@ Questions that are still open. A change in OpenSpec states which item here it cl
 - The size limit of an SQS message.
 - A limit on the number of queues in the account.
 - How quickly a tag update becomes visible to everyone.
-- The error code that SQS returns when the visibility timeout of a message is changed with an expired receipt handle. The documentation of `ChangeMessageVisibility` lists `MessageNotInflight` and `ReceiptHandleIsInvalid`, and says nothing about an expired handle. Recorded by an AWS test of `worker-loop`; whatever it is, it does not stop the worker (0021).
 - The error code that SQS and S3 return for expired credentials (expected: `ExpiredToken`), so that the client can recognize it (0020). Moved from `sqs-s3-plumbing` (task 8.3) to `client-aws-wiring` (`docs/roadmap.md`, item 5): the check could not be done, because the credentials of the profile `expired-check` were still valid.
 
 ## Manager

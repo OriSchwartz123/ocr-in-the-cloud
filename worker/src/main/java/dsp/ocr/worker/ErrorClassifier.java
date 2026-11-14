@@ -22,6 +22,22 @@ public final class ErrorClassifier {
     }
 
     /**
+     * True if the exception is one that 0013 names or expects from the network: an {@code IOException} (refused
+     * connection, timeout, lost connection, TLS failure, host not found) or an unresolved address, anywhere in the cause
+     * chain. Anything else is an unknown exception, which is transient by 0007 but is logged with its stack trace.
+     */
+    public static boolean isRecognized(Throwable error) {
+        Map<Throwable, Boolean> seen = new IdentityHashMap<>();
+        for (Throwable t = error; t != null && seen.put(t, true) == null; t = t.getCause()) {
+            if (t instanceof java.io.IOException || t instanceof UnresolvedAddressException
+                    || t instanceof java.util.concurrent.TimeoutException) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Classifies an exception of the download. A host that does not exist is permanent; every other exception
      * (refused connection, timeout, connection lost, TLS failure, anything unknown) is transient.
      * The whole cause chain is checked, because the JDK wraps the exception differently in different versions.

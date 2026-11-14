@@ -51,6 +51,17 @@ class QueuesAwsTest {
         assertEquals("30", attribute(response, QueueAttributeName.VISIBILITY_TIMEOUT));
     }
 
+    /** worker-loop, 3.3: the worker queue of 0001 has 60 seconds, a queue from createQueue the default 30. */
+    @Test
+    void workerQueueHasTimeout60AndAQueueFromCreateQueueHas30() {
+        String worker = run.createWorkerQueue();
+        String results = run.createResultsQueue();
+        assertEquals("60", attribute(worker, QueueAttributeName.VISIBILITY_TIMEOUT));
+        assertEquals("30", attribute(results, QueueAttributeName.VISIBILITY_TIMEOUT));
+        assertEquals(worker, run.createWorkerQueue());
+        assertEquals(results, run.createResultsQueue());
+    }
+
     /** Design D10: a missing queue gives QueueDoesNotExistException on getQueueUrl too, so the lookup answers empty. */
     @Test
     void findQueueUrlGivesTheUrlOfAnExistingQueueAndEmptyForAMissingOne() {

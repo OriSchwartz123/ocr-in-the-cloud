@@ -91,6 +91,7 @@ Every change writes its requirements into these specs (`openspec/specs/<capabili
 - Implements the answers recorded in the `worker-loop` proposal: 0011 ("The worker's queue URL arguments", Q1), 0001 ("Creating the worker queue before the manager exists", Q2), 0009 ("No credentials at the worker's startup", Q3), 0021 (Q4–Q9), 0006 ("The key of a text object", Q10). Q11 and Q12 are P1 and P2 of the proposal.
 - Closed by 0021: "Is one bytedeco `TessBaseAPI` instance safe to use from several threads?", "How many images in parallel?" (the instance type stays with item 9) and "A worker that is stuck and not dead." (Worker).
 - Closed by P2: "Add tests for conditions the worker code classifies but no test covers?" (worker-loop).
+- Changed during apply: the real SQS gave `InvalidParameterValue` for an extension with the handle of a deleted message, and succeeded for one with the handle of an earlier receive; recorded in 0021 ("The code of an invalid receipt handle on AWS") and in `docs/experiments/aws-environment-test.md`; the question about the code of an expired receipt handle is closed. Unknown exceptions of an image are logged with a stack trace (P3 of the proposal). `Worker` takes an `Environment` (credentials check, clients, engines, pause, log, times) so that the loop is tested on the fakes.
 
 ## 7. manager-core
 

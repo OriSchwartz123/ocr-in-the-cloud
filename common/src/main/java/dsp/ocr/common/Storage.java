@@ -1,6 +1,7 @@
 package dsp.ocr.common;
 
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -61,6 +62,16 @@ public final class Storage {
     public void upload(S3Location location, Path file) {
         s3.putObject(PutObjectRequest.builder().bucket(location.bucket()).key(location.key()).build(),
                 RequestBody.fromFile(file));
+    }
+
+    /**
+     * Uploads a text as its UTF-8 bytes, with the content type {@code text/plain; charset=utf-8} (0006, "The key of a
+     * text object"). A second upload to the same key replaces the first. No file is written to the disk.
+     */
+    public void uploadText(S3Location location, String text) {
+        s3.putObject(PutObjectRequest.builder().bucket(location.bucket()).key(location.key())
+                        .contentType("text/plain; charset=utf-8").build(),
+                RequestBody.fromBytes(text.getBytes(StandardCharsets.UTF_8)));
     }
 
     /** The object as a stream, or empty if the key does not exist. The caller closes the stream. */

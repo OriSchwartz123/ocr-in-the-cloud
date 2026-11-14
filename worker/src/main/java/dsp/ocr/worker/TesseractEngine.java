@@ -19,7 +19,7 @@ import org.bytedeco.tesseract.TessBaseAPI;
  * <p>Each instance owns its own {@code TessBaseAPI} and the class has no static mutable state, so several instances
  * can exist in one process (design D3). One instance must be used by one thread at a time.
  */
-public final class TesseractEngine implements TextRecognizer, AutoCloseable {
+public final class TesseractEngine implements Engine {
     /** Above this many pixels an image is refused before it is decoded (0013). */
     static final long MAX_PIXELS = 25_000_000L;
 

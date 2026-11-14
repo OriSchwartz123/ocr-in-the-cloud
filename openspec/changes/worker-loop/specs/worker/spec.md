@@ -82,7 +82,7 @@ Every round of extensions SHALL catch every exception and error, and log it, so 
 
 ### Requirement: An extension that fails on a receipt handle is a harmless race
 
-An extension that fails because the message was already deleted or released, or because its receipt handle is not valid, SHALL be logged as an expected race between the scheduler and the processing thread, and SHALL NOT stop the worker (0021). This SHALL hold for the codes `MessageNotInflight` and `ReceiptHandleIsInvalid`, and for the code of an expired receipt handle.
+An extension that fails because the message was already deleted or released, or because its receipt handle is not valid, SHALL be logged as an expected race between the scheduler and the processing thread, and SHALL NOT stop the worker (0021). This SHALL hold for the codes `MessageNotInflight` and `ReceiptHandleIsInvalid`.
 
 #### Scenario: The message was already deleted
 - **WHEN** an extension fails with `ReceiptHandleIsInvalid`
@@ -91,6 +91,14 @@ An extension that fails because the message was already deleted or released, or 
 #### Scenario: The message is not in flight
 - **WHEN** an extension fails with `MessageNotInflight`
 - **THEN** the worker does not stop, and its exit status is not set
+
+### Requirement: InvalidParameterValue is a receipt handle error in the calls that take a handle
+
+The code `InvalidParameterValue`, which the real SQS gives for an extension with the handle of a deleted message, SHALL be handled as an error of a receipt handle in an extension, a release and a delete, and nowhere else (0021). An extension or a delete with the handle of an earlier receive may succeed, and the worker SHALL NOT try to detect it.
+
+#### Scenario: The handle is invalid on the real SQS
+- **WHEN** an extension, a release or a delete fails with `InvalidParameterValue`
+- **THEN** it is logged as a race, and the worker does not stop
 
 ### Requirement: The processing time of one message is limited
 

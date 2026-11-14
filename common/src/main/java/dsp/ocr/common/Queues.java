@@ -59,6 +59,23 @@ public final class Queues {
     }
 
     /**
+     * Creates a worker queue by its full name, with a visibility timeout of 60 seconds, and returns its URL (0001,
+     * "Creating the worker queue before the manager exists"). Creating an existing queue with the same attributes
+     * returns the same URL.
+     */
+    public String createWorkerQueue(String queueName) {
+        return sqs.createQueue(CreateQueueRequest.builder()
+                .queueName(queueName)
+                .attributes(Map.of(QueueAttributeName.VISIBILITY_TIMEOUT, Integer.toString(INPUT_VISIBILITY_TIMEOUT_SECONDS)))
+                .build()).queueUrl();
+    }
+
+    /** Creates a queue by its full name with the default visibility timeout (30 seconds), and returns its URL. */
+    public String createQueue(String queueName) {
+        return sqs.createQueue(CreateQueueRequest.builder().queueName(queueName).build()).queueUrl();
+    }
+
+    /**
      * The URL of an existing queue by its name, or empty if there is no such queue (0020). It never creates the queue.
      * Any other SDK exception reaches the caller.
      */

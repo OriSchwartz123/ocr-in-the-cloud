@@ -104,6 +104,14 @@ None. Every requirement fits a capability that already exists.
   - No test: the rule is covered by the test of "an exception on neither list", but the conditions themselves are not.
 - Consequences: four more tests in `worker`.
 
+### P3. Unknown exceptions are logged with a stack trace (found while applying)
+
+- Context: `ImageProcessor` turns every exception into an outcome, so an unknown exception (a bug, for example) became a transient error with a one-line reason and no stack trace.
+- Decision: an exception that is not recognized (not an `IOException`, an unresolved address or a timeout, in its cause chain) is logged with its stack trace in `ImageProcessor`, and is still a transient error. Recognized errors are logged without one. Decided by the student.
+- Why: a stack trace is the only clue to a bug; a network error does not need one, and would fill the log.
+- Rejected: a stack trace for every non-success outcome (a log full of stack traces for ordinary 503s and timeouts); none (a bug stays invisible).
+- Consequences: `ImageProcessor` takes a log, and a test for each side.
+
 ## Out of scope
 
 - Watching the manager's heartbeat, and a worker that deletes its manager's queues and terminates itself (0008). This needs EC2 tags, and belongs to `scaling-and-lifecycle` (`docs/roadmap.md`, item 10).

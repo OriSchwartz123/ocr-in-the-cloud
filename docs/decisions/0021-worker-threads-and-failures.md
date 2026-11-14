@@ -14,6 +14,10 @@
 
 - 0007 requires an extension every 20 seconds while a message is processed, and says that this needs an additional thread. The SQS reference lists, for `ChangeMessageVisibility`, the errors `MessageNotInflight` ("The specified message isn't in flight") and `ReceiptHandleIsInvalid` ("The specified receipt handle isn't valid"), both HTTP 400, and for `DeleteMessage` the error `ReceiptHandleIsInvalid`. It does not say which code an expired receipt handle gives. Q6.
 
+### The code of an invalid receipt handle on AWS
+
+- The AWS test of `worker-loop` (task 9.1, 2026-11-14) found, on the real SQS, that a `ChangeMessageVisibility` with the receipt handle of a message that was deleted fails with `InvalidParameterValue` (`SqsException`, HTTP 400), a code on no documented list. It also found that a `ChangeMessageVisibility` with the receipt handle of an earlier receive, after the message was received again, succeeds with no error; and the SQS reference says that a `DeleteMessage` with an old handle succeeds but may not delete the message.
+
 ### A worker that is stuck
 
 - The download has timeouts (0013), but OCR has none. If a thread hangs in OCR, the extension keeps its message invisible forever, the line never gets a result, and the task never finishes. Q7.
@@ -39,6 +43,12 @@
 - The set of registered messages is shared by the processing threads and the scheduler, so it is a structure that is safe for concurrent use. Removing a message returns only after any extension of that message in progress has ended, and no extension of it starts after that.
 - The scheduler's task catches every exception and error, and logs it. An exception that leaves a task of a `ScheduledExecutorService` cancels every later run of it, silently, after which no message is extended.
 - An extension of a message that was already deleted or released, or whose receipt handle is no longer valid, is an expected race between the scheduler and the processing thread. It is logged and does no harm. It is never a failure that will not change ("A failure that will not change" below). This holds for `MessageNotInflight`, `ReceiptHandleIsInvalid`, and the code that an expired receipt handle gives, which `worker-loop` records on AWS.
+
+### The code of an invalid receipt handle on AWS
+
+- `InvalidParameterValue` is a receipt handle error, but only for the three calls that take a receipt handle: an extension, a release and a delete. It is not recognized anywhere else, and it is not in the set of `isReceiptHandleError`; a separate method of `AwsErrors` recognizes it for those three calls.
+- The same applies to the code that `MessageNotInflight` and `ReceiptHandleIsInvalid` give: all three are handled as in "Extending the visibility timeout".
+- An extension or a delete with a handle of an earlier receive may succeed, and the worker does not try to detect it. This does not hurt correctness: an extension is bounded by the limit of 5 minutes per message ("A worker that is stuck"), and a delete that removes a message that another receive is processing causes at most a duplicate result, which is harmless because the manager records results by line number (0007).
 
 ### A worker that is stuck
 
@@ -87,6 +97,11 @@
 
 - A retry cannot help, and every retry is a paid call. The queues of a dead manager will never come back.
 
+### The code of an invalid receipt handle on AWS
+
+- In these three calls the only parameter that can be invalid is the receipt handle: a wrong queue URL gives `QueueDoesNotExist`, and the visibility timeout is a constant that a test checks. So the code cannot hide another mistake there.
+- A success with an old handle is not an error to handle: nothing in the worker depends on the extension reaching the right receive, and the limit and the duplicate-tolerant results bound the harm.
+
 ## Options considered and rejected
 
 ### The processing threads
@@ -114,6 +129,12 @@
 - Log, wait and retry forever: paid calls for nothing.
 - A missing queue as a normal end, with status 0: the process ended because something it needs is gone, which is an error for whoever reads the log.
 
+### The code of an invalid receipt handle on AWS
+
+- `InvalidParameterValue` as a code of a receipt handle error everywhere: in a call with other parameters it could mean another mistake, and the worker would call it a harmless race.
+- Recognizing it by the text of the message ("receipt handle"): depends on AWS's wording, which can change without notice.
+- No special handling: an extension that loses the race would be logged again every round, until the limit of 5 minutes.
+
 ## Consequences
 
 ### The processing threads
@@ -136,3 +157,7 @@
 ### A failure that will not change
 
 - `ec2-deployment` decides what user-data does after the worker exits.
+
+### The code of an invalid receipt handle on AWS
+
+- A test on the real SQS records the codes (`docs/experiments/aws-environment-test.md`), and local tests prove that the code is handled in an extension, a release and a delete, and is not recognized by `isReceiptHandleError`, `isQueueMissing` or `isCredentialsOrAccessFailure`.

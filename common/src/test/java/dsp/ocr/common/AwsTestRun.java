@@ -125,6 +125,20 @@ public final class AwsTestRun implements AutoCloseable {
         return url;
     }
 
+    /** Creates the run's worker queue (visibility timeout 60 seconds) with the prefix of the run, and records it. */
+    public String createWorkerQueue() {
+        String url = queues.createWorkerQueue(names.prefix() + "-worker");
+        recordQueue(url);
+        return url;
+    }
+
+    /** Creates the run's results queue (default visibility timeout) with the prefix of the run, and records it. */
+    public String createResultsQueue() {
+        String url = queues.createQueue(names.prefix() + "-results");
+        recordQueue(url);
+        return url;
+    }
+
     public String createResponseQueue(UUID taskId) {
         String url = queues.createResponseQueue(names, taskId);
         recordQueue(url);

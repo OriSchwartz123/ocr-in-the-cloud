@@ -186,4 +186,24 @@ class QueuesTest {
         sqs.failNext("receiveMessage", error);
         assertSame(error, assertThrows(IllegalStateException.class, () -> queues.receive(url, Done.class)));
     }
+
+    // ---- createWorkerQueue and createQueue (worker-loop, 3.2)
+
+    @Test
+    void theWorkerQueueHasTheVisibilityTimeoutOf60Seconds() {
+        String url = queues.createWorkerQueue("dsp-ocr-manager1-worker");
+        assertEquals("60", sqs.attributesOf(url).get(QueueAttributeName.VISIBILITY_TIMEOUT));
+    }
+
+    @Test
+    void aQueueFromCreateQueueHasNoVisibilityAttribute() {
+        String url = queues.createQueue("dsp-ocr-manager1-results");
+        assertFalse(sqs.attributesOf(url).containsKey(QueueAttributeName.VISIBILITY_TIMEOUT));
+    }
+
+    @Test
+    void creatingEitherQueueTwiceGivesTheSameUrl() {
+        assertEquals(queues.createWorkerQueue("w"), queues.createWorkerQueue("w"));
+        assertEquals(queues.createQueue("r"), queues.createQueue("r"));
+    }
 }

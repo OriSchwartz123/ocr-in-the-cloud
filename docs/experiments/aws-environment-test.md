@@ -90,3 +90,11 @@ Date: 2026-11-14. Region `us-east-1`, SDK 2.57.0, credentials from the standard 
 ### The error code of expired credentials (task 8.3)
 
 - Not done here; moved to `client-aws-wiring` (`docs/roadmap.md`, item 5). The profile `expired-check` was used with `ExpiredCredentialsAwsTest`, and both calls (SQS `ListQueues`, S3 `ListBuckets`) succeeded, so its credentials were still valid. The test needs credentials that have really expired.
+
+## The code of an invalid receipt handle (task 9.1 of `worker-loop`)
+
+Date: 2026-11-14. Region `us-east-1`, SDK 2.57.0, credentials from the standard credentials file. Run with `mvnw.cmd -Paws-tests verify` (`WorkerLoopAwsTest`, `theCodesOfAnExtensionWithAHandleThatIsNoLongerValidAreRecognized`).
+
+- A `ChangeMessageVisibility` with the receipt handle of a message that was deleted: `InvalidParameterValue`, `SqsException`, HTTP 400. This code is on no documented list (the SQS reference lists `ReceiptHandleIsInvalid` and `MessageNotInflight`). Decided by the student: a receipt handle error in an extension, a release and a delete only (0021, "The code of an invalid receipt handle on AWS").
+- A `ChangeMessageVisibility` with the receipt handle of an earlier receive, after the message was released and received again: no error; the call succeeds.
+- Meaning: the worker cannot tell by the error that an extension reached an earlier receive. 0021 explains why this does not hurt correctness (the limit of 5 minutes, and a duplicate result is harmless).

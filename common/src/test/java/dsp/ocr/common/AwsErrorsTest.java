@@ -74,4 +74,38 @@ class AwsErrorsTest {
     private static AwsServiceException withNoDetails() {
         return AwsServiceException.builder().message("no details").build();
     }
+
+    // ---- receipt handle errors (worker-loop, 3.5)
+
+    @Test
+    void theTwoDocumentedCodesAreReceiptHandleErrors() {
+        for (String code : new String[] {"ReceiptHandleIsInvalid", "MessageNotInflight"}) {
+            assertTrue(AwsErrors.isReceiptHandleError(withCode(code)), code);
+            assertTrue(AwsErrors.isReceiptHandleError(new RuntimeException("wrapper", withCode(code))), code);
+            assertFalse(AwsErrors.isQueueMissing(withCode(code)), code);
+            assertFalse(AwsErrors.isCredentialsOrAccessFailure(withCode(code)), code);
+        }
+    }
+
+    @Test
+    void invalidParameterValueIsAHandleErrorOnlyForTheCallsThatTakeAHandle() {
+        AwsServiceException error = withCode("InvalidParameterValue");
+        assertTrue(AwsErrors.isReceiptHandleCallError(error));
+        assertTrue(AwsErrors.isReceiptHandleCallError(new RuntimeException("wrapper", error)));
+        assertTrue(AwsErrors.isReceiptHandleCallError(withCode("ReceiptHandleIsInvalid")));
+        assertFalse(AwsErrors.isReceiptHandleError(error));
+        assertFalse(AwsErrors.isQueueMissing(error));
+        assertFalse(AwsErrors.isCredentialsOrAccessFailure(error));
+        assertFalse(AwsErrors.isReceiptHandleCallError(withCode("ExpiredToken")));
+        assertFalse(AwsErrors.isReceiptHandleCallError(SdkClientException.create("no route to host")));
+    }
+
+    @Test
+    void otherErrorsAreNotReceiptHandleErrors() {
+        for (String code : new String[] {"ExpiredToken", "AccessDenied", "QueueDoesNotExist"}) {
+            assertFalse(AwsErrors.isReceiptHandleError(withCode(code)), code);
+        }
+        assertFalse(AwsErrors.isReceiptHandleError(QueueDoesNotExistException.builder().message("gone").build()));
+        assertFalse(AwsErrors.isReceiptHandleError(SdkClientException.create("no route to host")));
+    }
 }

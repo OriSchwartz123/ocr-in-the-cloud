@@ -95,6 +95,7 @@ Every SDK exception that reaches `ProcessingLoop`, `ImageTaskHandler` or the `Ex
   - A failed receive: log the class and message of the exception, and wait 20 seconds before the next receive of that thread, through a `Sleeper` that the tests replace (as the client's loop, 0020).
   - A failed upload or send: log, remove from the `Extender`, release, go on. If the release fails too, log it: the message returns by its timeout.
   - A failed delete or release: log and go on.
+- An unknown exception in `ImageProcessor` (not an `IOException`, an unresolved address, a timeout, an `ImageError` or out of memory) is still a transient error (0007), and is logged there with its stack trace (P3). A recognized error is logged without one.
 - Any other `RuntimeException` or `Error` out of the handler (a bug): log it with its stack trace, remove the message from the `Extender`, try to release it, and go on. The thread never dies on one message; `ImageProcessor` already turns every error of an image into an outcome.
 
 A worker stopped by Ctrl+C or killed: no shutdown hook. Its messages return by their visibility timeout (0007). A hook that releases the messages would not run on a hard kill or an instance that is terminated, which is the reason 0008 rejected "code that cleans up at the moment of a crash".
@@ -104,6 +105,7 @@ A worker stopped by Ctrl+C or killed: no shutdown hook. Its messages return by t
 - `Storage.uploadText(S3Location, String)`: `putObject` with the UTF-8 bytes and the content type `text/plain; charset=utf-8` (0006). Alternative: write a temporary file and use `upload(location, Path)` — a file on the disk per image for nothing.
 - `Queues.createWorkerQueue(String name)`: creates a queue with the visibility timeout of 60 seconds, next to the constant of the shared input queue; `Queues.createQueue(String name)`: with the default timeout, for the results queue (0001, "Creating the worker queue before the manager exists"). Both take a full name.
 - `AwsClients.requireCredentials` for `INSTANCE_PROFILE` (0009): `InstanceProfileCredentialsProvider.resolveCredentials()` once; an `SdkClientException` becomes `MissingCredentialsException` with a message that names the instance profile `LabInstanceProfile`. A package-private overload takes the provider, as for the file, so that no test calls the real metadata service.
+- `AwsErrors.isReceiptHandleCallError(Throwable)`: `isReceiptHandleError`, and also `InvalidParameterValue`, which the real SQS gave in task 9.1 for an extension with the handle of a deleted message (0021). Used only by an extension, a release and a delete; nowhere else.
 - `AwsErrors.isReceiptHandleError(Throwable)`: true for an AWS error with the code `ReceiptHandleIsInvalid` or `MessageNotInflight` (the SQS reference, 0021), or the code that task 9.1 records for an expired receipt handle. The set is documented like `EXPIRED_CREDENTIALS_CODES`, with where each code comes from. A test proves that none of its codes is recognized by `isQueueMissing` or `isCredentialsOrAccessFailure`.
 
 ### D8. Local tests
@@ -159,5 +161,5 @@ A worker stopped by Ctrl+C or killed: no shutdown hook. Its messages return by t
 - [The values 60/20 seconds, 5 minutes and 2 threads are not measured] → They are constants in one place, and the measurement is a task of `ec2-deployment` (P1).
 - [A thread stuck in OCR is lost until the worker exits] → Logged; the task still finishes (0021).
 - [An S3 or SQS outage longer than three attempts turns lines into `failed after 3 attempts`] → Accepted in 0021, by 0007's reasoning: the task must finish.
-- [The code of an expired receipt handle is not documented] → Recorded on AWS by task 9.1 before it is added to the set.
+- [The code of an invalid receipt handle is not documented] → Recorded on AWS by task 9.1: `InvalidParameterValue`, decided in 0021.
 - [The AWS test of the extension takes about 70 seconds] → It runs only on request.

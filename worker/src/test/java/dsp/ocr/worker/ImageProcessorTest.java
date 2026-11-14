@@ -73,6 +73,43 @@ class ImageProcessorTest {
     }
 
     @Test
+    void anUnknownExceptionIsLoggedWithItsStackTrace() {
+        RecordingLog log = new RecordingLog();
+        IllegalStateException bug = new IllegalStateException("unknown");
+        ImageProcessor p = new ImageProcessor(downloader(), image -> {
+            throw bug;
+        }, log);
+
+        assertInstanceOf(ImageOutcome.TransientError.class, p.process(server.url("/image.png")));
+
+        assertEquals(java.util.List.of(bug), log.causes);
+        assertTrue(log.errors.get(0).contains("/image.png"), log.errors.toString());
+    }
+
+    @Test
+    void recognizedErrorsAreLoggedWithoutAStackTrace() throws IOException {
+        RecordingLog log = new RecordingLog();
+        ImageProcessor permanent = new ImageProcessor(downloader(), image -> {
+            throw ImageError.permanent("OCR failed");
+        }, log);
+        ImageProcessor network = new ImageProcessor(downloader(), image -> {
+            throw new java.io.UncheckedIOException(new IOException("Connection reset"));
+        }, log);
+        ImageProcessor memory = new ImageProcessor(downloader(), image -> {
+            throw new OutOfMemoryError("test");
+        }, log);
+
+        permanent.process(server.url("/image.png"));
+        network.process(server.url("/image.png"));
+        memory.process(server.url("/image.png"));
+        new ImageProcessor(downloader(), image -> "x", log).process(server.url("/status/503"));
+        new ImageProcessor(downloader(), image -> "x", log).process(server.url("/status/404"));
+
+        assertEquals(java.util.List.of(), log.causes);
+        assertEquals(java.util.List.of(), log.errors);
+    }
+
+    @Test
     void processNeverThrowsEvenOnANullLink() {
         ImageProcessor p = new ImageProcessor(downloader(), image -> "x");
         assertEquals(new ImageOutcome.PermanentError("invalid link"), p.process(null));

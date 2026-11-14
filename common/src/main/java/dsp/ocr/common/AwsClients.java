@@ -54,15 +54,33 @@ public final class AwsClients {
     /**
      * Checks, before the first call to AWS, that the credentials file has credentials for the profile (0009). It reads
      * the local file only and makes no call to AWS, so credentials that have expired pass it. The credentials it
-     * resolves are dropped at once and never printed. For the instance profile there is nothing to check here.
+     * resolves are dropped at once and never printed. For the instance profile it asks the metadata service of the
+     * instance once (0009, "No credentials at the worker's startup").
      *
-     * @throws MissingCredentialsException if there are none; the message names the profile
+     * @throws MissingCredentialsException if there are none; the message names the profile, or LabInstanceProfile
      */
     public static void requireCredentials(CredentialsSource source) {
-        if (source == CredentialsSource.CREDENTIALS_FILE) {
-            try (ProfileCredentialsProvider provider = ProfileCredentialsProvider.create()) {
-                requireCredentials(provider, ProfileFileSystemSetting.AWS_PROFILE.getStringValueOrThrow());
+        switch (source) {
+            case CREDENTIALS_FILE -> {
+                try (ProfileCredentialsProvider provider = ProfileCredentialsProvider.create()) {
+                    requireCredentials(provider, ProfileFileSystemSetting.AWS_PROFILE.getStringValueOrThrow());
+                }
             }
+            case INSTANCE_PROFILE -> {
+                try (InstanceProfileCredentialsProvider provider = InstanceProfileCredentialsProvider.create()) {
+                    requireInstanceProfile(provider);
+                }
+            }
+        }
+    }
+
+    /** For tests: a provider that fails the way the instance profile provider does; no test calls the real service. */
+    static void requireInstanceProfile(AwsCredentialsProvider provider) {
+        try {
+            provider.resolveCredentials();
+        } catch (SdkClientException e) {
+            throw new MissingCredentialsException("no AWS credentials were found for the instance profile "
+                    + "LabInstanceProfile; check that the instance was launched with it", e);
         }
     }
 

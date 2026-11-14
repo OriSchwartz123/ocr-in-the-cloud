@@ -56,6 +56,7 @@ public final class FakeS3 implements S3Client {
     private int pageSize = 1000;
     public final List<CreateBucketRequest> createRequests = new ArrayList<>();
     public final List<DeleteObjectsRequest> deleteObjectsRequests = new ArrayList<>();
+    public final List<PutObjectRequest> putRequests = new ArrayList<>();
 
     public synchronized void setPageSize(int pageSize) {
         this.pageSize = pageSize;
@@ -168,6 +169,7 @@ public final class FakeS3 implements S3Client {
     @Override
     public synchronized PutObjectResponse putObject(PutObjectRequest request, RequestBody body) {
         maybeFail("putObject");
+        putRequests.add(request);
         try (var in = body.contentStreamProvider().newStream()) {
             bucket(request.bucket()).put(request.key(), in.readAllBytes());
         } catch (IOException e) {
