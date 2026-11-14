@@ -42,7 +42,7 @@ Questions that are still open. A change in OpenSpec states which item here it cl
 ## Testing and submission
 
 - Local testing of each component.
-- Testing two clients in parallel, and 2 and 3 managers in parallel (0015).
+- Testing two clients in parallel on EC2, and 2 and 3 managers in parallel (0015). Two clients in parallel on one computer is in `local-integration` (P4 of its proposal).
 - Measuring the run time on the sample file.
 - Verifying that no instance or file is left.
 - Phrasing the scalability for the README.

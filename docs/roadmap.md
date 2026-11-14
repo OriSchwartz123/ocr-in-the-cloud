@@ -109,10 +109,12 @@ Every change writes its requirements into these specs (`openspec/specs/<capabili
 
 ## 8. local-integration
 
-- Includes: all three components together on one machine; two clients in parallel.
-- Depends on decisions: none listed.
-- Adds to capabilities: none expected; it verifies the existing ones together. A gap that it finds is added to the capability it belongs to.
+- Includes: all three components together on one machine, from their JARs, against the real SQS and S3, with no call to EC2: one manager, two workers, and two clients started together, client A on `samples/input-example.txt` and client B on its first 5 lines, all with `manager-clients-n` = 2 and `worker-files-n` = 12; client B sends `terminate`. The output is compared by the student in a browser with `samples/output-example.html`, and the run is recorded in `docs/experiments/local-integration.md`.
+- Depends on decisions: 0001, 0004, 0007, 0008, 0009, 0011, 0014, 0018, 0021, 0022.
+- Adds to capabilities: none; it verifies the existing ones together (`skip_specs`). A gap that it finds is added to the capability it belongs to.
 - Close first: none.
+- Implements the answers recorded in the `local-integration` proposal, all process decisions: P1 (a worker gets its manager's queue URLs from the manager's startup log line, copied by hand), P2 (the system's names, checks in the AWS console, and at the end the student is asked whether to delete `dsp-ocr-input` and the bucket), P3 (two workers, `worker-files-n` = 12), P4 (two clients, `manager-clients-n` = 2), P5 (`terminate` from one client, the clients started together, and the manager's log checked that both tasks were received before it), P6 (the output in `out/`, the record in `docs/experiments/`).
+- Closes the local half of "Testing two clients in parallel, and 2 and 3 managers in parallel (0015)" (Testing and submission); two clients on EC2 and the managers stay for item 12.
 
 ## 9. ec2-deployment
 
