@@ -41,7 +41,7 @@ The local application SHALL read its settings from `config/app.properties`, rela
 
 ### Requirement: The manager and the worker read command-line arguments
 
-The manager and the worker SHALL read their settings from their command-line arguments, one `key=value` argument per setting, with the same keys as the settings file (0011). They SHALL NOT read any settings file. In addition, the worker SHALL take the arguments `ocr.tessdata` (0014), `credentials` (0009), `queue.worker` and `queue.results` (0001), which only the worker knows, and the manager SHALL take the arguments `credentials` (0009), `manager.clients.n` and `worker.files.n` (0004), which only the manager knows; every other argument of each SHALL be loaded as a setting, so an unknown key is still rejected.
+The manager and the worker SHALL read their settings from their command-line arguments, one `key=value` argument per setting, with the same keys as the settings file (0011). They SHALL NOT read any settings file.
 
 #### Scenario: Settings from arguments
 - **WHEN** the manager starts with one valid `key=value` argument for every settings key, and valid `manager.clients.n` and `worker.files.n`
@@ -54,6 +54,10 @@ The manager and the worker SHALL read their settings from their command-line arg
 #### Scenario: A key appears twice
 - **WHEN** the manager starts with two arguments for `s3.bucket`
 - **THEN** it exits with a non-zero status and a settings error that names `s3.bucket`
+
+### Requirement: The arguments that only the manager or only the worker knows
+
+In addition to the settings, the worker SHALL take the arguments `ocr.tessdata` (0014), `credentials` (0009), `queue.worker` and `queue.results` (0001), which only the worker knows, and the manager SHALL take the arguments `credentials` (0009), `manager.clients.n` and `worker.files.n` (0004), which only the manager knows. Every other argument of each SHALL be loaded as a setting, so an unknown key is still rejected.
 
 #### Scenario: The worker's own argument
 - **WHEN** the worker starts with one valid argument for every settings key, `ocr.tessdata=C:/dev/dsp-ass1/tessdata`, and valid `queue.worker` and `queue.results`

@@ -7,15 +7,31 @@ Defines the five message types that the local application, the manager and the w
 
 ### Requirement: Five message types with their fields
 
-The system SHALL define exactly five message types, each with the fields from decision 0005:
+The system SHALL define exactly five message types: new task, image task, OCR result, done and `terminate` (decision 0005). The fields of each are in the requirement "The fields of each message type".
+
+#### Scenario: The five types
+- **WHEN** the message types of the system are listed
+- **THEN** they are exactly new task, image task, OCR result, done and `terminate`
+
+### Requirement: The fields of each message type
+
+Each message type SHALL have the fields from decision 0005:
 - New task: type, task ID, S3 location of the input file, queue URL of the response queue, worker-files-n, manager-clients-n.
 - Image task: type, task ID, line number, link.
 - OCR result: type, task ID, line number, link, success or error, and the S3 location of the text or the error description.
-- Done: type, task ID, and the S3 location of the summary file or an error description (0005, "A task that could not be processed").
-- `terminate`: type, client ID.
 
 #### Scenario: Each message type carries its fields
 - **WHEN** a message of any of the five types is created with valid values for all of its fields
+- **THEN** each field can be read back with the value it was created with
+
+### Requirement: The fields of the done message and of terminate
+
+The other two message types SHALL have the fields from decision 0005:
+- Done: type, task ID, and the S3 location of the summary file or an error description (0005, "A task that could not be processed").
+- `terminate`: type, client ID.
+
+#### Scenario: A done message and a terminate message carry their fields
+- **WHEN** a done message and a `terminate` message are created with valid values for all of their fields
 - **THEN** each field can be read back with the value it was created with
 
 ### Requirement: JSON message body with a type field
@@ -160,7 +176,7 @@ The worker-files-n and manager-clients-n values in a new task SHALL be positive 
 
 ### Requirement: The names of the queues
 
-Every queue name SHALL start with the system prefix `dsp-ocr` (0001). The shared input queue SHALL be `dsp-ocr-input`. The response queue of a client SHALL be `dsp-ocr-response-<task ID>`, with the task ID in its standard UUID form (0005). The worker queue of a manager SHALL be `dsp-ocr-worker-<manager ID>` and its results queue `dsp-ocr-results-<manager ID>`, with the manager ID a UUID in its standard form (0001). Every name SHALL be at most 80 characters and contain only letters, digits, `-` and `_`, as SQS requires.
+Every queue name SHALL start with the system prefix `dsp-ocr` (0001). The shared input queue SHALL be `dsp-ocr-input`. The response queue of a client SHALL be `dsp-ocr-response-<task ID>`, with the task ID in its standard UUID form (0005). The worker queue of a manager SHALL be `dsp-ocr-worker-<manager ID>` and its results queue `dsp-ocr-results-<manager ID>`, with the manager ID a UUID in its standard form (0001).
 
 #### Scenario: The response queue of a task
 - **WHEN** the client with the task ID `123e4567-e89b-12d3-a456-426614174000` creates its response queue
@@ -173,6 +189,10 @@ Every queue name SHALL start with the system prefix `dsp-ocr` (0001). The shared
 #### Scenario: The queues of a manager
 - **WHEN** the manager with the manager ID `123e4567-e89b-12d3-a456-426614174000` creates its queues
 - **THEN** they are named `dsp-ocr-worker-123e4567-e89b-12d3-a456-426614174000` and `dsp-ocr-results-123e4567-e89b-12d3-a456-426614174000`
+
+### Requirement: A queue name fits what SQS allows
+
+Every queue name SHALL be at most 80 characters and contain only letters, digits, `-` and `_`, as SQS requires.
 
 #### Scenario: The queues of a manager in a test run
 - **WHEN** a test run with the run ID `a1b2c3d4` creates the results queue of a manager
