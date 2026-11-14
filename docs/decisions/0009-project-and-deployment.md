@@ -23,6 +23,18 @@ The run command uses one JAR (assignment p. 3), but the OCR dependencies belong 
 
 - "No credentials at the client's startup" left to the manager's own change whether it checks the same way. Raised as Q5.2 in the `manager-core` proposal.
 
+### The SDK artifact `imds`
+
+- The decision above lists the SDK artifacts ec2, s3 and sqs. The manager's instance ID comes from the instance metadata service (0022, "The source of the launch time on EC2"), which the SDK reaches through the artifact `imds`. Raised as Q1 in the `ec2-deployment` proposal.
+
+### The EC2 client
+
+- The client and the manager call EC2 from `ec2-deployment` on. Raised in Q18 of the `ec2-deployment` proposal.
+
+### Uploading the JARs
+
+- The decision above downloads the JARs from S3 on every startup, and 0012 uploads new JARs between versions, but who uploads them was not decided. There is no AWS CLI on the student's computer. Raised as Q8 in the `ec2-deployment` proposal.
+
 ## Decision
 
 - A multi-module Maven project: `common`, `local-app`, `manager`, `worker`. Each module produces its own JAR. The JAR of `local-app` is `yourjar.jar` from the run command. The OCR dependencies are only in the `pom.xml` of `worker`.
@@ -65,6 +77,18 @@ The run command uses one JAR (assignment p. 3), but the OCR dependencies belong 
 
 - As the worker: after its arguments were checked, and before its first call to AWS, the manager asks its one source of credentials for its credentials once, with the same shared code. If there are none, it prints an error that names the source (and, for the file, the profile), makes no call to AWS, and exits with status 1.
 
+### The SDK artifact `imds`
+
+- The manager uses the SDK artifact `imds`, of the same SDK, with the version 2.57.0 from the same BOM, in addition to ec2, s3 and sqs.
+
+### The EC2 client
+
+- The EC2 client is created as the SQS and S3 clients are: the region of the settings, the component's one source of credentials, and `RetryMode.STANDARD` (0020).
+
+### Uploading the JARs
+
+- Before it launches a manager, the client looks for `manager.jar` and `worker.jar` in the folder of its own JAR, and uploads each to the `jars` folder of the bucket if it is missing there or differs from the local file. Where the three JARs come to be in one folder is Q20 of the `ec2-deployment` proposal.
+
 ## Why
 
 - Modules: resolves the tension in the assignment between one "yourjar.jar" in the run command (assignment p. 3) and "Worker pom.xml" (assignment p. 7); the heavy OCR dependencies stay with the worker.
@@ -104,6 +128,18 @@ The run command uses one JAR (assignment p. 3), but the OCR dependencies belong 
 
 - The same rule and the same code as the worker, for the same reasons.
 
+### The SDK artifact `imds`
+
+- It is part of the same SDK, in the same version, so the rule "SDK v2 2.57.0 only" above still holds.
+
+### The EC2 client
+
+- One rule for every AWS client of a component (0020).
+
+### Uploading the JARs
+
+- No manual step to remember, and no AWS CLI needed: the client already has an S3 client. Uploading only what is missing or different keeps a normal run to a few calls.
+
 ## Options considered and rejected
 
 - One JAR for all roles: the manager and the local application would carry the OCR dependencies.
@@ -132,6 +168,15 @@ The run command uses one JAR (assignment p. 3), but the OCR dependencies belong 
 
 - No check: a setup mistake shows as an SDK error while the queues are created.
 
+### The SDK artifact `imds`
+
+- `curl` in user-data, with the ID passed as a manager argument: no new artifact, but more bash in user-data and one more argument.
+
+### Uploading the JARs
+
+- A separate entry point in `local-app`, run by hand after each build: one more step that must be remembered.
+- The two JARs inside the `local-app` JAR: one file to hand over, but a larger JAR and a more complex build.
+
 ## Consequences
 
 - The credentials need to be updated every four hours.
@@ -154,3 +199,15 @@ The run command uses one JAR (assignment p. 3), but the OCR dependencies belong 
 ### No credentials at the manager's startup
 
 - With `credentials=instance` on a computer that is not EC2, the check waits a few seconds before it fails, as for the worker.
+
+### The SDK artifact `imds`
+
+- The list of SDK artifacts in `openspec/config.yaml` (ec2, s3, sqs) does not name `imds`; this subheading is the approval.
+
+### The EC2 client
+
+- The code that creates the AWS clients has a third kind of client.
+
+### Uploading the JARs
+
+- A client run with new JARs uploads them, and the instances launched after that run the new versions. The rule of 0012 still holds: the cleanup script runs between versions, so that components of different versions never run together.

@@ -68,7 +68,7 @@
 
 - A missing worker queue or results queue, expired credentials, or a permanent access failure (0020) stops the worker: every thread stops without finishing its message, one message that names the reason is logged, and the process exits with status 1. The messages in hand return by their visibility timeout (0007).
 - An error of a receipt handle in an extension ("Extending the visibility timeout"), or in a release or a delete, never stops the worker.
-- What runs on EC2 after the process exits is decided in `ec2-deployment`.
+- What runs on EC2 after the process exits is decided in `ec2-deployment`: user-data uploads the log to S3 and shuts the instance down, which terminates it (0024).
 
 ## Why
 
@@ -156,7 +156,7 @@
 
 ### A failure that will not change
 
-- `ec2-deployment` decides what user-data does after the worker exits.
+- `ec2-deployment` decides what user-data does after the worker exits: 0024, "What user-data does after the process exits".
 
 ### The code of an invalid receipt handle on AWS
 

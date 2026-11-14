@@ -1,0 +1,211 @@
+# Spec Delta
+
+## Purpose
+
+Defines how the system's EC2 instances are launched, counted and tagged: the launch settings of every instance, the global instance cap and the per-manager worker cap, the client's check for an available manager, the manager's tags and heartbeat, and the manager's launching of workers.
+
+## ADDED Requirements
+
+### Requirement: Every instance is launched with the instance profile
+
+Every instance that the system launches SHALL be launched with the instance profile `LabInstanceProfile`, from the machine image of the `ami.id` setting, with the instance type of the settings for its role (0009), with no key pair and no inbound rule (0024). No credentials, keys or session tokens SHALL be given to it in any form (0011).
+
+#### Scenario: A manager is launched
+- **WHEN** the client launches a manager
+- **THEN** the launch request names `LabInstanceProfile`, the `ami.id` setting and the `manager.instance.type` setting, names no key pair, and carries no credential
+
+#### Scenario: A worker is launched
+- **WHEN** a manager launches a worker
+- **THEN** the launch request names `LabInstanceProfile`, the `ami.id` setting and the `worker.instance.type` setting, names no key pair, and carries no credential
+
+### Requirement: Shutdown from inside terminates the instance
+
+Every instance that the system launches SHALL be launched so that a shutdown from inside the instance terminates it, and does not only stop it (0008).
+
+#### Scenario: The shutdown behavior of a launch
+- **WHEN** any instance is launched by the system
+- **THEN** its launch request sets the instance-initiated shutdown behavior to terminate
+
+### Requirement: A t3 instance is launched in standard credit mode
+
+Every instance of a t3 type that the system launches, a manager or a worker, SHALL be launched in standard credit mode (0024). The credit mode SHALL be set only for a t3 type.
+
+#### Scenario: A t3 worker
+- **WHEN** a manager launches a worker with `worker.instance.type=t3.micro`
+- **THEN** the launch request sets the credit mode to standard
+
+#### Scenario: A type that is not t3
+- **WHEN** an instance is launched with the type `t2.micro`
+- **THEN** the launch request sets no credit mode
+
+### Requirement: One instance per launch request
+
+Every launch request SHALL launch exactly one instance, and SHALL be made right after a count of the system's instances (0003).
+
+#### Scenario: Two workers
+- **WHEN** a manager launches 2 workers
+- **THEN** it makes two launch requests, each for one instance, each after its own count
+
+### Requirement: The tags are in the launch request
+
+The tags that the launcher knows SHALL be set in the launch request itself, not by a later call (0002): on every instance `dsp-ocr:role` and `Name`, and on a worker also `dsp-ocr:manager-id` with the ID of the manager that launches it.
+
+#### Scenario: The tags of a worker
+- **WHEN** a manager with the manager ID `M` launches a worker
+- **THEN** the launch request has the tags `dsp-ocr:role=worker`, `dsp-ocr:manager-id=M` and `Name`, and no later call adds them
+
+#### Scenario: The tags of a manager
+- **WHEN** a client launches a manager
+- **THEN** the launch request has the tags `dsp-ocr:role=manager` and `Name`
+
+### Requirement: The user-data script
+
+The user-data of every instance SHALL start exactly with `#!/bin/bash`, with nothing before it, and SHALL be sent base64-encoded (0009). It SHALL download the component's JAR from the `jars` folder of the bucket with the AWS CLI on every startup, and run it with `java -jar` and the component's arguments, with its output in `/var/log/dsp-ocr/<role>.log` (0009, 0011, 0024).
+
+#### Scenario: The first bytes
+- **WHEN** the user-data of a manager or of a worker is built
+- **THEN** its decoded text starts with the 11 characters `#!/bin/bash` followed by a line break
+
+#### Scenario: The JAR comes from S3
+- **WHEN** the user-data of a worker is built
+- **THEN** it downloads the worker JAR from the `jars` folder of the bucket of the settings with `aws s3 cp` before it runs it, and writes the output to `/var/log/dsp-ocr/worker.log`
+
+### Requirement: After the process exits, the log is kept and the instance ends
+
+After the component's process exits, with any status, the user-data SHALL upload the process's log to S3 and then shut the instance down, so that it terminates (0008, 0024). This SHALL hold for a manager and for a worker.
+
+#### Scenario: A worker whose queue was deleted
+- **WHEN** a worker on EC2 exits with status 1 because its worker queue no longer exists
+- **THEN** its log is in S3, and its instance becomes `terminated`
+
+#### Scenario: A manager after terminate
+- **WHEN** a manager on EC2 exits with status 0 after a shutdown on `terminate`
+- **THEN** its log is in S3, and its instance becomes `terminated`
+
+### Requirement: The user-data carries no secret
+
+The user-data of every instance SHALL contain only non-secret values: the settings, and the arguments that only the manager or only the worker knows (0011). It SHALL NOT contain a `credentials` argument, so that the component's only source of credentials is the instance profile (0009).
+
+#### Scenario: No credentials argument
+- **WHEN** the user-data of a manager or of a worker is built
+- **THEN** it contains no `credentials=` argument and no access key, secret key or session token
+
+### Requirement: The system's instances are counted before every launch
+
+Before every launch, the launching component SHALL count the system's instances in EC2 in every state except `terminated`, `stopped` included, the client before it launches a manager and the manager before it launches a worker (0003). It SHALL NOT launch an instance that would make the count exceed the global instance cap.
+
+#### Scenario: The cap is full
+- **WHEN** the global instance cap is 9 and 9 of the system's instances are counted
+- **THEN** no instance is launched
+
+#### Scenario: One free slot
+- **WHEN** the global instance cap is 9 and 8 of the system's instances are counted
+- **THEN** at most one instance is launched
+
+#### Scenario: A stopped instance is counted
+- **WHEN** the global instance cap is 9, and the system has 8 running instances and 1 stopped instance
+- **THEN** no instance is launched
+
+#### Scenario: A terminated instance is not counted
+- **WHEN** the global instance cap is 9, and the system has 8 running instances and 1 terminated instance
+- **THEN** at most one instance is launched
+
+### Requirement: An available manager
+
+A manager SHALL count as available to a client when its instance is running, its status tag is `active` and not `shutting-down`, its heartbeat is live, and its current number of clients is less than its capacity (0002).
+
+#### Scenario: A full manager
+- **WHEN** the only manager is running, `active`, with a live heartbeat, and its number of clients equals its capacity
+- **THEN** it does not count as available
+
+#### Scenario: A manager that is shutting down
+- **WHEN** the only manager is running with the status `shutting-down`
+- **THEN** it does not count as available
+
+### Requirement: The client judges the heartbeat by one read
+
+The client SHALL read the managers' tags once, and SHALL judge a manager's heartbeat live when its time is within the last 90 seconds by the clock of the client's computer (0002, "The client's check of the heartbeat").
+
+#### Scenario: A recent heartbeat
+- **WHEN** a client reads a manager whose heartbeat time is 40 seconds before the client's clock
+- **THEN** its heartbeat is live, and the client reads the tags no second time
+
+#### Scenario: An old heartbeat
+- **WHEN** a client reads a manager whose heartbeat time is 120 seconds before the client's clock
+- **THEN** its heartbeat is not live, and the manager does not count as available
+
+### Requirement: The manager tags its own instance
+
+At startup the manager SHALL tag its own instance with `dsp-ocr:manager-id` (its manager ID), `dsp-ocr:clients` (its current number of clients), `dsp-ocr:capacity` (manager-clients-n), `dsp-ocr:status=active`, and `dsp-ocr:heartbeat`, and SHALL keep the number of clients up to date (0002). The manager SHALL write only its own tag keys (0008).
+
+#### Scenario: Tags after startup
+- **WHEN** a manager with `manager.clients.n=2` has started on EC2 and has no task
+- **THEN** its instance has `dsp-ocr:role=manager`, its manager ID, `dsp-ocr:clients=0`, `dsp-ocr:capacity=2`, `dsp-ocr:status=active` and a heartbeat time
+
+#### Scenario: A task is received
+- **WHEN** that manager receives a new task
+- **THEN** its tag `dsp-ocr:clients` becomes 1
+
+### Requirement: The heartbeat thread
+
+A dedicated thread of the manager SHALL write the time of the manager's clock to its heartbeat tag every 30 seconds (0002). A failure to write it SHALL be logged and SHALL NOT stop the manager, unless it is a failure that will not change (0022).
+
+#### Scenario: The value changes
+- **WHEN** a manager runs for more than 60 seconds
+- **THEN** its heartbeat time has changed at least once between two reads 30 seconds apart
+
+#### Scenario: One failed update
+- **WHEN** one update of the heartbeat fails with a failure that may succeed later
+- **THEN** the failure is logged, and the next update is made 30 seconds later
+
+### Requirement: The manager's target number of workers
+
+The manager SHALL compute m = ceil(messages in its worker queue / worker-files-n), counting waiting and in-flight messages together, and target = min(m, the per-manager worker cap, k + free slots under the global instance cap), where k is the number of its workers in every state except `terminated`; and SHALL launch target − k workers when this is positive (0003).
+
+#### Scenario: Below every cap
+- **WHEN** worker-files-n is 12, the worker queue has 24 messages, the manager has no worker, the per-manager worker cap is 6, and 7 slots are free
+- **THEN** the manager launches 2 workers
+
+#### Scenario: Limited by the per-manager worker cap
+- **WHEN** worker-files-n is 1, the worker queue has 24 messages, the manager has no worker, the per-manager worker cap is 6, and 8 slots are free
+- **THEN** the manager launches 6 workers
+
+#### Scenario: Limited by the free slots
+- **WHEN** worker-files-n is 1, the worker queue has 24 messages, the manager has 1 worker, the per-manager worker cap is 6, and 1 slot is free
+- **THEN** the manager launches 1 worker
+
+### Requirement: When the target is computed
+
+One scaling thread of the manager SHALL compute its target and launch its workers, every 30 seconds, and also when a job has sent the image tasks of a new task (0003). No two computations SHALL run at the same time.
+
+#### Scenario: A new task
+- **WHEN** a manager with no worker has sent the image tasks of a new task
+- **THEN** its scaling thread computes the target and launches workers by it, without waiting for the next 30 seconds
+
+#### Scenario: The periodic check
+- **WHEN** a manager has had no new task for 30 seconds
+- **THEN** its scaling thread computes the target again
+
+### Requirement: A failed worker launch does not stop the manager
+
+When launching a worker fails, the manager SHALL log the failure, go on with the workers it has, and try again at the next periodic check (0003), unless the failure is one that will not change (0022).
+
+#### Scenario: The launch call fails once
+- **WHEN** launching a worker fails with a failure that may succeed later
+- **THEN** the manager keeps serving its tasks, and its next periodic check launches the worker
+
+### Requirement: The worker's command line
+
+The manager SHALL launch each worker with the six settings, `ocr.tessdata` set to the folder of `eng.traineddata` in the machine image, and `queue.worker` and `queue.results` set to the URLs of its own worker queue and results queue (0001, 0011, 0014). The value of `ocr.tessdata` SHALL contain no `\` (0014).
+
+#### Scenario: The arguments of a worker
+- **WHEN** a manager launches a worker
+- **THEN** the worker's command line has the six settings of the manager, an `ocr.tessdata` path with no `\`, and the URLs of the manager's worker queue and results queue
+
+### Requirement: The manager's command line
+
+The client SHALL launch a manager with the six settings of its settings file and its own manager-clients-n and worker-files-n, as `manager.clients.n` and `worker.files.n` (0004, 0011).
+
+#### Scenario: The arguments of a manager
+- **WHEN** a client run with manager-clients-n 2 and worker-files-n 12 launches a manager
+- **THEN** the manager's command line has the six settings of the client's settings file, `manager.clients.n=2` and `worker.files.n=12`

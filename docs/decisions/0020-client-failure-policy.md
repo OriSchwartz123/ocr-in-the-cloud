@@ -43,6 +43,14 @@
 
 - The done message can carry an error description instead of the location of a summary file, when the manager could not process the task: its input file does not exist, or could not be read after 3 attempts (0005, "A task that could not be processed"; 0022, "An input file that cannot be read"). What the client does with it was not decided. Raised as Q14.3 in the `manager-core` proposal.
 
+### A full system or a failed manager launch
+
+- 0003 says that when the global instance cap is full and there is no available manager, the client reports that the system is full and exits, and that a failed manager launch is reported; it does not say where in the run this happens, or what is left. The client's run marks the place after the response queue is created and before the new task is sent. Raised as Q15 in the `ec2-deployment` proposal.
+
+### EC2's code of a missing permission
+
+- "A permanent access failure" lists the codes of SQS and S3. The client and the manager call EC2 from `ec2-deployment` on. Raised in Q18 of the `ec2-deployment` proposal.
+
 ## Decision
 
 ### Resuming after a crash
@@ -121,6 +129,15 @@
 
 - The client prints the error description of the done message, writes no output file, deletes the done message, its response queue and its task folder, sends `terminate` if it was given ("`terminate` after any failure"), and exits with status 1. Its message lists nothing left in AWS.
 
+### A full system or a failed manager launch
+
+- The check for an available manager, and the launch, are made after the response queue is created and before the new task is sent.
+- When the system is full, or the launch fails, the client deletes its task folder and its response queue, prints the message of 0003, sends `terminate` if it was given ("`terminate` after any failure"), and exits with status 1.
+
+### EC2's code of a missing permission
+
+- EC2's `UnauthorizedOperation` is a permanent access failure, in the client and in the manager, where it is a failure that will not change (0022).
+
 ## Why
 
 ### Resuming after a crash
@@ -192,6 +209,14 @@
 ### A done message with an error
 
 - Unlike a failed HTML build, there is nothing to debug on the client's side: the input file does not exist, or the cause is in the manager's log and in the error description. Cleaning up leaves nothing for the cleanup script.
+
+### A full system or a failed manager launch
+
+- No new task was sent, so no manager will ever read the task folder or answer to the response queue; leaving them would only give the cleanup script work. This is the same cleanup as after a done message with an error.
+
+### EC2's code of a missing permission
+
+- It is the code of a missing permission in EC2's list of common client errors, and it does not change in the next call, as `AccessDenied` does not in S3.
 
 ## Options considered and rejected
 
@@ -265,6 +290,11 @@
 
 - As after a failed HTML build ("When building the HTML fails"): everything is left in AWS. The folder holds only the input file, or nothing, so there is nothing to inspect, and the cleanup script must delete it.
 
+### A full system or a failed manager launch
+
+- The same place, with "full" as a failed step ("A failed step stops the client"): nothing deleted, and the client lists what it left; but nothing there is useful for debugging.
+- The check before the upload of the input file: nothing to delete on "full", but the new task is sent only later, so a manager that starts quickly waits for it.
+
 ## Consequences
 
 - The retry strategy of every client is a line in its creation code, and the README can state its value: standard, three attempts. The policy that a client really uses is checked in the first run against SDK 2.57.0 (the roadmap, `sqs-s3-plumbing`).
@@ -310,3 +340,11 @@
 ### A done message with an error
 
 - One more requirement in the `local-application` spec, implemented in `manager-core`.
+
+### A full system or a failed manager launch
+
+- If deleting the task folder or the response queue fails, it is a failed step as usual, and the client lists what it left.
+
+### EC2's code of a missing permission
+
+- `AwsErrors.isPermanentAccessFailure` gets the code, with its test.

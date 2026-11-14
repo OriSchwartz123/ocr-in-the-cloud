@@ -6,6 +6,18 @@
 
 The manager launches one worker for every worker-files-n messages, m − k new workers, and no more than 19 instances (assignment p. 2). In the AWS Academy environment: at most 9 running instances per region, excess instances are shut down, and 20 or more deactivate the account.
 
+### Which instance states are counted
+
+- The decision above counts "running instances", and k is the manager's running workers. A just-launched instance is `pending`, a terminating one `shutting-down`; at the end of a session the environment stops running instances and restarts them in the next one (`docs/aws-academy-constraints.md`). Raised as Q3 in the `ec2-deployment` proposal.
+
+### The periodic check
+
+- The decision above computes the target "when a new task arrives, and also in a periodic check", with no interval, and 0022 leaves the thread to a later change. Two computations at once could launch twice for the same free slot. Raised as Q4 in the `ec2-deployment` proposal.
+
+### One instance per launch call
+
+- `RunInstances` can launch several instances in one call (`minCount`, `maxCount`). Raised in Q18 of the `ec2-deployment` proposal.
+
 ## Decision
 
 - The assignment's formula: m = ceil(number of messages in the manager's worker queue / n). Waiting messages and in-flight messages are counted together, from all of the manager's tasks.
@@ -18,6 +30,18 @@ The manager launches one worker for every worker-files-n messages, m − k new w
 - When launching a manager fails: the client reports that the launch failed and that it should be tried again later.
 - When launching a worker fails: the manager continues with the workers it has, and retries at the next periodic check.
 
+### Which instance states are counted
+
+- An instance is counted in every state except `terminated`: `pending`, `running`, `shutting-down`, `stopping` and `stopped`. This holds for the count against the global instance cap and for k. "Running instances" in the decision above means these states.
+
+### The periodic check
+
+- One scaling thread in the manager computes the target and launches the workers. It runs every 30 seconds, and is also woken when a job has sent the image tasks of a new task (0022).
+
+### One instance per launch call
+
+- Each `RunInstances` call launches one instance (`minCount` = `maxCount` = 1), right after a count.
+
 ## Why
 
 - A formula based on all the messages in the queue: the assignment says the manager "checks the SQS message count"; all of the manager's workers receive from the same queue, so the load is what is in the queue. In-flight messages are counted too, because otherwise the number drops while the workers receive.
@@ -26,6 +50,21 @@ The manager launches one worker for every worker-files-n messages, m − k new w
 - With three managers this holds only partly. The cap reserves a slot for one more manager, not for two: if the first manager has taken its full per-manager worker cap, a third manager may wait with no worker until the first one scales down. Correctness is not affected, since every task still finishes when the first manager's workers are shut down and their slots become free; only parallelism is. This is a known limitation, and it was decided to accept it.
 - Hysteresis: saves money ("efficient", assignment p. 1) without shutting down and launching workers over and over. This is an addition beyond the assignment.
 
+### Which instance states are counted
+
+- According to the Learner Lab Readme, running instances are stopped at the end of a session and restarted at the start of the next one, so a stopped instance will run again. Counting it keeps the cap true after the restart.
+- `pending` and `shutting-down` are counted, so the count never misses an instance that is about to run or still holds its place.
+
+### The periodic check
+
+- Every launch from one thread: two computations never run at once, so they never launch twice for the same free slot, with no lock.
+- The EC2 calls do not run in the task's jobs, so they do not delay the work of a task (0022).
+- 30 seconds: the interval of the heartbeat (0002).
+
+### One instance per launch call
+
+- The count is never older than one launch, and there is no partial launch to read back.
+
 ## Options considered and rejected
 
 - m based on the new task only: a new task waits behind earlier tasks.
@@ -33,7 +72,34 @@ The manager launches one worker for every worker-files-n messages, m − k new w
 - Hard-coded parameters instead of the values from the client: contradicts the requirement.
 - Relying on the launch call failing: the instances are launched and only afterwards shut down.
 
+### Which instance states are counted
+
+- `pending` and `running` only: a stopped instance would come back running in the next session, beyond the cap.
+- `pending`, `running`, `shutting-down` and `stopping`: the same problem with `stopped`.
+
+### The periodic check
+
+- The computation in the task's job after its split, with a scheduler for the periodic check and a lock around the computation and the launch: EC2 calls inside a task's sequence delay its results, and two places compute.
+- 60 seconds: a new task with no worker would wait longer for its first worker.
+
+### One instance per launch call
+
+- One call with `maxCount` = target − k: fewer calls, but a partial launch must be read back, and the count is checked once for many instances.
+
 ## Consequences
 
 - The formula uses approximate SQS counters, and this is sufficient for this purpose.
 - With three managers in parallel (0015), a third manager may wait with no worker until the first one scales down. Accepted as a limitation of parallelism, not of correctness (see Why).
+
+### Which instance states are counted
+
+- A forgotten stopped instance holds a slot until the cleanup script terminates it (0008). A terminating worker holds its slot for a short while.
+- A stopped worker is counted in k, but does no work; the system never stops its instances (0008), so this happens only at the end of a session.
+
+### The periodic check
+
+- One more thread in the manager, beside those of 0022 and the heartbeat thread (0002).
+
+### One instance per launch call
+
+- Launching 6 workers takes 6 calls and 6 counts.

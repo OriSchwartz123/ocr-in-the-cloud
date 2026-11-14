@@ -125,13 +125,15 @@ Every change writes its requirements into these specs (`openspec/specs/<capabili
   - The memory of the worker process with its 2 OCR engines, against the memory of `nano` (0.5 GB) and `micro` (1 GB), and from it the number of processing threads (0021).
   - The image size limits, 10 MB and 25 million pixels (0013).
   - Each value that changes is recorded in its decision, with the measurement in `docs/experiments/`.
-- Depends on decisions: 0002, 0003, 0007, 0008, 0009, 0010, 0013, 0014, 0021, 0022.
-- Adds to capabilities: `instance-management`, `storage-layout` (the `jars` folder), `system-settings` (the launch arguments in user-data).
+- Depends on decisions: 0002, 0003, 0007, 0008, 0009, 0010, 0013, 0014, 0020, 0021, 0022, 0024.
+- Adds to capabilities: `instance-management`, `storage-layout` (the `jars` folder), `system-settings` (the launch arguments in user-data), `manager`, `local-application`, `worker` (one log line per image).
 - Close first:
   - "The source of `eng.traineddata` for the worker: in the machine image, or downloaded from S3 on every startup. And which version: `tessdata`, `tessdata_fast` or `tessdata_best` (on Windows `tessdata` was tested, on Linux the file from the Ubuntu package; the two gave different texts, `docs/experiments/ocr-comparison.md`)." (Worker)
   - The CPU credit mode of t3 instances, together with choosing the worker's instance type (Worker).
   - What user-data does after the worker process exits (0021).
-- Closes when its measurement is done: "The final visibility timeout value for the worker queue, after measurement..." (Parameters).
+- Closes when its measurement is done: "The final visibility timeout value for the worker queue, after measurement..." (Parameters), and "The worker's instance type" (Worker).
+- Closed by the answers to Q1–Q19 of the `ec2-deployment` proposal: the source of `eng.traineddata` and its version (0014: in the machine image, `tessdata`); the CPU credit mode (0024: standard for every t3 instance; the worker's instance type after the measurement, on `micro` and `small`); what user-data does after the process exits (0024: the log to S3, then shutdown). The source of the launch time: `LaunchTime` of `DescribeInstances`, with the instance ID from the metadata service (0022). The question on `barcodesoft.com` stays open, with a check by `curl` first (P5 of the proposal).
+- Implements the answers recorded in the `ec2-deployment` proposal: 0002 (Q2, a change for the client; Q5), 0003 (Q3, Q4, Q18), 0009 (Q1's `imds`, Q8, Q18), 0014 (Q11), 0020 (Q15, Q18), 0022 (Q1, Q19), the new 0024 (Q9, Q10, Q12, Q13's log line, Q14, Q18). Q6, Q7, Q13, Q16 and Q17 are P1–P5 of the proposal. Q20 and Q21 are still open there.
 
 ## 10. scaling-and-lifecycle
 

@@ -42,6 +42,14 @@
 
 - The key of the input file may not exist (the client deleted its folder after a done message of another manager, 0001; the cleanup script ran; a bug), or the read may fail after the SDK's retries. Before this decision the protocol had no way to tell a client that its task failed (0005), so the client of such a task would wait forever. Q14.
 
+### The source of the launch time on EC2
+
+- "The launch time" below leaves to `ec2-deployment` which call gives the launch time of the instance. The manager also needs its own instance ID, to tag itself (0002). Instances come with `IMDSv2: Required` (`docs/experiments/aws-environment-test.md`). Raised as Q1 in the `ec2-deployment` proposal.
+
+### The manager on a local computer
+
+- The manager has run on a local computer with `credentials=profile` (`worker-loop`, `manager-core`, `local-integration`). There it has no instance to tag, no instance ID and no launch time of an instance. From `ec2-deployment` on, the client launches a manager whenever none is available, and the client's command line is fixed by the assignment (assignment p. 3). Raised as Q19 in the `ec2-deployment` proposal.
+
 ## Decision
 
 ### The threads
@@ -103,6 +111,16 @@
 - The read fails with a failure that will not change: the manager stops ("Failed calls" above).
 - If the response queue no longer exists when this done message is sent, the manager deletes the task folder and the task message, as for any done message (0001, 0006).
 
+### The source of the launch time on EC2
+
+- The manager gets its instance ID from the instance metadata service, through the SDK's `Ec2MetadataClient` (the artifact `imds`, 0009), and its launch time from `LaunchTime` of `DescribeInstances` for that ID. Both are read once, at startup.
+- `LaunchTime` has a precision of one second, while the send time of a message has milliseconds. With "a message sent at the launch time itself counts as sent after it", a `terminate` sent up to one second before the launch can count as sent after it. This is accepted.
+
+### The manager on a local computer
+
+- The manager takes a separate argument that says that it runs on a local computer. With it, the manager writes no tags, runs no heartbeat thread and no scaling, and its launch time is the start of its process. Its name, its values and its default are Q20 of the `ec2-deployment` proposal.
+- The client has no such switch: from `ec2-deployment` on, it always works with EC2.
+
 ## Why
 
 ### The threads
@@ -151,6 +169,17 @@
 
 - The client knows at once that its task failed, and why, instead of waiting forever.
 - A missing key will not appear later, so there is nothing to wait for. A failed read may succeed later, so it gets another chance, and the receive count makes sure the task still ends.
+
+### The source of the launch time on EC2
+
+- `LaunchTime` is exactly the value 0008 names, "the launch time of the instance in EC2", by the AWS clock. The manager needs an EC2 client anyway, to tag itself and to launch workers.
+- The instance ID from the metadata service: no call to EC2 and no change to user-data.
+- The precision of one second is accepted because the tags shut every manager down anyway after `terminate` (0008); the message is kept only because the assignment requires it.
+
+### The manager on a local computer
+
+- One meaning per argument: `credentials` keeps choosing only the source of the credentials (0009), and a local run is said explicitly, not guessed.
+- No switch in the client: its command line is the assignment's, and the examiner never runs it without EC2.
 
 ## Options considered and rejected
 
@@ -207,6 +236,18 @@
 - Any failed read ends the task at once: a short S3 failure ends a task that could have succeeded.
 - A failed read released with no limit: a read that always fails is never answered.
 
+### The source of the launch time on EC2
+
+- Both values from the instance identity document (`instanceId`, `pendingTime`): no call to EC2, but not the value that 0008 names.
+- The instance ID read with `curl` in user-data and passed as an argument: no `imds` artifact, but more bash in user-data, and one more argument.
+- Deciding after a check that logs both values on one instance: the check would not change what 0008 names.
+
+### The manager on a local computer
+
+- `credentials=profile` also meaning "not on EC2": no new argument, but one argument with two meanings.
+- Asking the metadata service, and running locally when there is none: no argument, but a wait of a few seconds at every local startup (0009, "Consequences"), and a local run that silently behaves differently.
+- A switch in the client for a local run (a setting or an environment variable): `local-integration` could be repeated, at the cost of a switch in the product that the examiner never uses.
+
 ## Consequences
 
 ### The threads
@@ -247,3 +288,12 @@
 ### An input file that cannot be read
 
 - The done message has an optional error (0005), and the client handles it (0020, "A done message with an error").
+
+### The source of the launch time on EC2
+
+- One call to EC2 at startup, and a dependency on the metadata service; on a local computer neither is used ("The manager on a local computer").
+
+### The manager on a local computer
+
+- The manager has one more argument, in the `system-settings` spec.
+- A client cannot see a manager that runs locally, since it has no tags, so a local manager and a client together make the client launch a manager on EC2. `local-integration` is not repeated as it was.
