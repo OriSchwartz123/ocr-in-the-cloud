@@ -15,10 +15,11 @@ public final class AwsErrors {
     /**
      * The error codes of a permanent access failure (0020): a code that a retry cannot change. Each is on the AWS
      * pages of errors: SQS "Common errors" (AccessDeniedException, NotAuthorized, InvalidClientTokenId) and the S3
-     * "Error" reference (AccessDenied, InvalidAccessKeyId). UnrecognizedClientException is on neither page.
+     * "Error" reference (AccessDenied, InvalidAccessKeyId, SignatureDoesNotMatch: a wrong secret key). UnrecognizedClientException is on neither page.
      */
     static final Set<String> PERMANENT_ACCESS_CODES = Set.of(
-            "AccessDenied", "AccessDeniedException", "NotAuthorized", "InvalidAccessKeyId", "InvalidClientTokenId");
+            "AccessDenied", "AccessDeniedException", "NotAuthorized", "InvalidAccessKeyId", "InvalidClientTokenId",
+            "SignatureDoesNotMatch");
 
     private AwsErrors() {
     }

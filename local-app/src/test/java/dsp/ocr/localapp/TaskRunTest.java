@@ -553,7 +553,7 @@ class TaskRunTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {0, 1, 2, 3, 4, 5, 6})
+    @ValueSource(ints = {0, 1, 2, 3, 4, 5, 6, 7})
     void everyPermanentAccessFailureStopsTheRunInEveryStep(int which) throws IOException {
         switch (which) {
             case 0 -> s3.failNext("createBucket", TestErrors.s3Denied());
@@ -563,7 +563,9 @@ class TaskRunTest {
             case 4 -> manager.afterDone = task -> sqs.failNext("deleteMessage", TestErrors.sqsDenied());
             case 5 -> manager.afterDone = task -> sqs.failNext("receiveMessage",
                     TestErrors.sqsWithCode("InvalidClientTokenId"));
-            default -> s3.failNext("createBucket", TestErrors.s3WithCode("InvalidAccessKeyId"));
+            case 6 -> s3.failNext("createBucket", TestErrors.s3WithCode("InvalidAccessKeyId"));
+            // a wrong secret key, for example a broken copy from AWS Details
+            default -> s3.failNext("createBucket", TestErrors.s3WithCode("SignatureDoesNotMatch"));
         }
         assertEquals(1, run(true));
         assertTrue(err().contains("AWS refused the credentials or the permissions"), err());

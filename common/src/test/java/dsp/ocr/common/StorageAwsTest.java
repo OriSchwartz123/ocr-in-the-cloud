@@ -47,6 +47,17 @@ class StorageAwsTest {
         assertEquals(run.region(), actual);
     }
 
+    /**
+     * 0020, Consequences: S3 answers AccessDenied instead of NoSuchKey for a missing key when the caller may not list
+     * the bucket. With the permissions of the lab, a missing key must give an empty result, not an exception.
+     */
+    @Test
+    void aKeyThatDoesNotExistGivesEmptyAndNotAccessDenied() throws Exception {
+        S3Location missing = new S3Location(bucket, "tasks/x/no-such-key");
+        assertEquals(Optional.empty(), storage.readBytes(missing));
+        assertEquals(Optional.empty(), storage.open(missing));
+    }
+
     @Test
     void uploadThenReadBytesAndOpenGiveTheSameBytes(@TempDir Path dir) throws Exception {
         byte[] content = "hello\nworld".getBytes(StandardCharsets.UTF_8);

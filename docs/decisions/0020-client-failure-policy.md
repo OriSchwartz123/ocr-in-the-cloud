@@ -111,7 +111,7 @@
   - The client prints that AWS refused the credentials or the permissions, with the exception class, the error code and the message, and that a retry would not change it.
   - It makes no further call, does not try `terminate`, says that `terminate` was not sent if it was given, lists what it left in AWS, and exits with status 1.
   - This holds in every step, including the waiting loop and the read of a text, as for expired credentials.
-- The codes are those that the documentation of AWS lists, and no other: for SQS (page "Common errors") `AccessDeniedException`, `NotAuthorized` and `InvalidClientTokenId`; for S3 (reference "Error") `AccessDenied` and `InvalidAccessKeyId`. Expired credentials keep their own code, `ExpiredToken` (0020, "Credentials that expired"), and their own message, because the user's action is different: a new session, and not a change of permissions.
+- The codes are those that the documentation of AWS lists, and no other: for SQS (page "Common errors") `AccessDeniedException`, `NotAuthorized` and `InvalidClientTokenId`; for S3 (reference "Error") `AccessDenied`, `InvalidAccessKeyId` and `SignatureDoesNotMatch`. The last is the code of a wrong secret key, for example a broken copy of the credentials from AWS Details, which is the likeliest case for a real user. Expired credentials keep their own code, `ExpiredToken` (0020, "Credentials that expired"), and their own message, because the user's action is different: a new session, and not a change of permissions.
 
 ## Why
 
@@ -247,7 +247,7 @@
 - Treating `AccessDenied` as any other failure of a round: the client waits for ever, as above.
 - Stopping on every 4xx error: a code such as `SlowDown` or `ThrottlingException` can change in the next round, and the SDK's retry strategy already handles it.
 - Adding `UnrecognizedClientException`: it is on neither the SQS page nor the S3 reference that were read, so it is not in the set. If a run prints it, it is added with its test, as for the code of expired credentials.
-- Adding `InvalidToken`, `InvalidSecurity`, `SignatureDoesNotMatch` and `IncompleteSignature` (S3 and SQS pages): they describe a malformed or wrongly signed request or token, not the account's permissions; not decided here.
+- Adding `InvalidToken`, `InvalidSecurity` and `IncompleteSignature` (S3 and SQS pages): they describe a malformed request or token, not the permissions of the account or its keys. They are treated as any other failure, and the log line has their code, so one that does turn out to be permanent can be added.
 
 ## Consequences
 
@@ -288,5 +288,5 @@
 ### A permanent access failure
 
 - `AwsErrors.isPermanentAccessFailure` and its set of codes, in the shared code; the client treats it like `isExpiredCredentials` in every step (`client-aws-wiring`).
-- S3 answers `AccessDenied`, and not `NoSuchKey`, for a key that does not exist when the caller has no permission to list the bucket. With such a permission missing, the first read of a text or of the summary file stops the client, and does not give `text missing`. The lab role is not expected to lack it; it is checked when the client runs against the real system (`ec2-deployment`).
+- S3 answers `AccessDenied`, and not `NoSuchKey`, for a key that does not exist when the caller has no permission to list the bucket. Checked on AWS with the permissions of the lab (`StorageAwsTest`, `aKeyThatDoesNotExistGivesEmptyAndNotAccessDenied`, 2026-11-14): a key that does not exist in the test's bucket gives an empty result, so `text missing` and a missing summary file are recognized. The check runs from the computer with the credentials file; the instances use `LabInstanceProfile`, and the same test is not run with it (`ec2-deployment`).
 - A real error code of SQS or S3 that is not in the set is treated as any other failure: in the waiting loop, a pause and the next round, with the code in the log line, so it can be seen and added.

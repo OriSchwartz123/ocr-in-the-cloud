@@ -50,7 +50,7 @@ class AwsErrorsTest {
     @Test
     void documentedAccessCodesArePermanentAccessFailures() {
         for (String code : new String[] {"AccessDenied", "AccessDeniedException", "NotAuthorized",
-            "InvalidAccessKeyId", "InvalidClientTokenId"}) {
+            "InvalidAccessKeyId", "InvalidClientTokenId", "SignatureDoesNotMatch"}) {
             assertTrue(AwsErrors.isPermanentAccessFailure(withCode(code)), code);
             assertTrue(AwsErrors.isCredentialsOrAccessFailure(withCode(code)), code);
             assertFalse(AwsErrors.isExpiredCredentials(withCode(code)), code);
@@ -62,7 +62,9 @@ class AwsErrorsTest {
     void expiredCredentialsAreBothButAnythingElseIsNeither() {
         assertTrue(AwsErrors.isCredentialsOrAccessFailure(withCode("ExpiredToken")));
         assertFalse(AwsErrors.isPermanentAccessFailure(withCode("ExpiredToken")));
-        for (String code : new String[] {"InternalError", "ThrottlingException", "ServiceUnavailable", "SlowDown"}) {
+        // Malformed or wrongly formed requests and tokens are not permissions (0020).
+        for (String code : new String[] {"InternalError", "ThrottlingException", "ServiceUnavailable", "SlowDown",
+            "InvalidToken", "InvalidSecurity", "IncompleteSignature"}) {
             assertFalse(AwsErrors.isCredentialsOrAccessFailure(withCode(code)), code);
         }
         assertFalse(AwsErrors.isCredentialsOrAccessFailure(SdkClientException.create("no route to host")));
