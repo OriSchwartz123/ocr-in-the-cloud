@@ -76,6 +76,21 @@ class LocalApplicationTest {
     }
 
     @Test
+    void anInputFileWithNoLinksFailsBeforeTheSettingsAreLoadedAndMakesNoCallToAws() throws IOException {
+        Path empty = Files.write(dir.resolve("empty.txt"), new byte[0]);
+        Runnable failing = () -> {
+            throw new AssertionError("the credentials must not be checked");
+        };
+
+        int status = runWith(new String[] {empty.toString(), "out.html", "2", "5"}, dir.resolve("none.properties"), failing, NEVER);
+
+        assertEquals(1, status);
+        assertTrue(err().contains("no links") && err().contains("empty.txt"), err());
+        assertTrue(err().contains(LocalAppArguments.USAGE), err());
+        assertTrue(!err().contains("Settings error"), err());
+    }
+
+    @Test
     void outputFileMistakesFailBeforeTheSettingsAreLoaded() throws IOException {
         Path noSettings = dir.resolve("none.properties");
         String in = input();

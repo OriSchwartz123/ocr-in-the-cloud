@@ -36,6 +36,12 @@ class WorkerArgumentsTest {
     }
 
     @Test
+    void theManagersOwnNArgumentsAreRejectedByName() {
+        assertTrue(errorOf("ocr.tessdata=/a", "manager.clients.n=1").contains("manager.clients.n"));
+        assertTrue(errorOf("ocr.tessdata=/a", "worker.files.n=1").contains("worker.files.n"));
+    }
+
+    @Test
     void forwardSlashPathIsAccepted() {
         WorkerArguments a = WorkerArguments.parse(with("ocr.tessdata=C:/dev/dsp-ass1/tessdata"));
         assertEquals(Path.of("C:/dev/dsp-ass1/tessdata"), a.tessdata());

@@ -1,5 +1,6 @@
 package dsp.ocr.common;
 
+import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -113,14 +114,15 @@ public final class Queues {
     /**
      * The one receive method of every consumer (0007, 0012): one long poll of 20 seconds for one message.
      * Returns empty if no message arrived, or if the message failed to decode as one of the given types; such a message
-     * is logged and deleted here, whatever its receive count. The check of the receive count against 3 is the worker's.
+     * is logged and deleted here, whatever its receive count. The result has the receive count and the send time (0008). The check of the receive count against 3 is the worker's.
      */
     public Optional<Received> receive(String queueUrl, Class<?>... types) {
         ReceiveMessageResponse response = sqs.receiveMessage(ReceiveMessageRequest.builder()
                 .queueUrl(queueUrl)
                 .waitTimeSeconds(WAIT_SECONDS)
                 .maxNumberOfMessages(1)
-                .messageSystemAttributeNames(MessageSystemAttributeName.APPROXIMATE_RECEIVE_COUNT)
+                .messageSystemAttributeNames(MessageSystemAttributeName.APPROXIMATE_RECEIVE_COUNT,
+                        MessageSystemAttributeName.SENT_TIMESTAMP)
                 .build());
         if (!response.hasMessages() || response.messages().isEmpty()) {
             return Optional.empty();
@@ -135,7 +137,7 @@ public final class Queues {
             return Optional.empty();
         }
         return Optional.of(new Received(message, sqsMessage.receiptHandle(), sqsMessage.messageId(),
-                receiveCount(sqsMessage)));
+                receiveCount(sqsMessage), sentTime(sqsMessage)));
     }
 
     private static int receiveCount(software.amazon.awssdk.services.sqs.model.Message sqsMessage) {
@@ -145,6 +147,15 @@ public final class Queues {
             throw new IllegalStateException("SQS message " + sqsMessage.messageId() + " has no ApproximateReceiveCount");
         }
         return Integer.parseInt(count);
+    }
+
+    private static Instant sentTime(software.amazon.awssdk.services.sqs.model.Message sqsMessage) {
+        String sent = sqsMessage.attributes().get(MessageSystemAttributeName.SENT_TIMESTAMP);
+        if (sent == null) {
+            // Asked for in every request, like the receive count: a missing time is a bug, not a message from long ago.
+            throw new IllegalStateException("SQS message " + sqsMessage.messageId() + " has no SentTimestamp");
+        }
+        return Instant.ofEpochMilli(Long.parseLong(sent));
     }
 
     /** The queue's name: the last part of its URL. */

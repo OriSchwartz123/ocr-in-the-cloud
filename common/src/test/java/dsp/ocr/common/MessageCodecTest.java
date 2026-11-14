@@ -22,6 +22,7 @@ class MessageCodecTest {
                 OcrResult.success(ID, 3, "http://x/y.png", LOC),
                 OcrResult.error(ID, 3, "http://x/y.png", "failed after 3 attempts"),
                 new Done(ID, LOC),
+                Done.error(ID, "input file not found: bucket/key"),
                 new Terminate(ID));
     }
 
@@ -52,6 +53,26 @@ class MessageCodecTest {
         assertTrue(codec.encode(new Done(ID, LOC)).contains("\"summaryFile\""));
         assertTrue(codec.encode(new Terminate(ID)).contains("\"type\":\"terminate\""));
         assertTrue(codec.encode(new Terminate(ID)).contains("\"clientId\""));
+    }
+
+    @Test
+    void aFinishedDoneBodyHasNoErrorDescription() {
+        String body = codec.encode(new Done(ID, LOC));
+        assertTrue(!body.contains("errorDescription"), body);
+    }
+
+    @Test
+    void aFailedDoneBodyHasNoSummaryFile() {
+        String body = codec.encode(Done.error(ID, "boom"));
+        assertTrue(body.contains("\"errorDescription\":\"boom\""), body);
+        assertTrue(!body.contains("summaryFile"), body);
+    }
+
+    @Test
+    void aDoneBodyWithBothOrNeitherFieldFailsToDecode() {
+        String loc = "\"summaryFile\":{\"bucket\":\"b\",\"key\":\"k\"}";
+        assertFails("{\"type\":\"done\",\"taskId\":\"" + ID + "\"," + loc + ",\"errorDescription\":\"x\"}");
+        assertFails("{\"type\":\"done\",\"taskId\":\"" + ID + "\"}");
     }
 
     @Test

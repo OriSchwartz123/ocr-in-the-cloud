@@ -63,6 +63,44 @@ class LocalAppArgumentsTest {
         assertTrue(errorFor(in, "out.html", "-1", "5").contains("manager-clients-n"));
     }
 
+    private String inputWith(byte[] content) throws IOException {
+        Path file = dir.resolve("with-content.txt");
+        Files.write(file, content);
+        return file.toString();
+    }
+
+    @Test
+    void anEmptyInputFileIsRejectedAndTheErrorNamesItAndSaysItHasNoLinks() throws IOException {
+        String in = inputWith(new byte[0]);
+        String message = errorFor(in, "out.html", "2", "5");
+        assertTrue(message.contains(in), message);
+        assertTrue(message.contains("no links"), message);
+    }
+
+    @Test
+    void aFileOfOnlyBlankLinesIsRejected() throws IOException {
+        String in = inputWith("\r\n  \n\t\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        assertTrue(errorFor(in, "out.html", "2", "5").contains("no links"));
+    }
+
+    @Test
+    void oneLinkAmongBlankLinesIsAccepted() throws IOException {
+        String in = inputWith("\n\n  http://x/y.png  \n\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals(Path.of(in), LocalAppArguments.parse(new String[] {in, "out.html", "2", "5"}).inputFile());
+    }
+
+    @Test
+    void aFileWhoseOnlyLineIsNotValidUtf8IsAcceptedBecauseTheManagerGivesItAnErrorLine() throws IOException {
+        String in = inputWith(new byte[] {'a', (byte) 0xFF, '\n'});
+        assertEquals(Path.of(in), LocalAppArguments.parse(new String[] {in, "out.html", "2", "5"}).inputFile());
+    }
+
+    @Test
+    void theInputFileIsCheckedBeforeTheOutputFile() throws IOException {
+        String in = inputWith(new byte[0]);
+        assertTrue(errorFor(in, "missing-folder/out.html", "2", "5").contains("no links"));
+    }
+
     @Test
     void inputFileMustExist() {
         assertTrue(errorFor("missing.txt", "out.html", "2", "5").contains("missing.txt"));

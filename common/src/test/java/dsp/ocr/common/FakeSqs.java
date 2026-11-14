@@ -1,5 +1,7 @@
 package dsp.ocr.common;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -42,12 +44,14 @@ public final class FakeSqs implements SqsClient {
     private static final class Stored {
         final String id = UUID.randomUUID().toString();
         final String body;
+        final Instant sent;
         int receiveCount;
         boolean hidden;
         String handle;
 
-        Stored(String body) {
+        Stored(String body, Instant sent) {
             this.body = body;
+            this.sent = sent;
         }
     }
 
@@ -60,6 +64,7 @@ public final class FakeSqs implements SqsClient {
         }
     }
 
+    private Clock clock = Clock.systemUTC();
     private final Map<String, FakeQueue> queues = new LinkedHashMap<>();
     private final Map<String, RuntimeException> failures = new HashMap<>();
     private final Map<String, Integer> skips = new HashMap<>();
@@ -74,6 +79,11 @@ public final class FakeSqs implements SqsClient {
     /** The given exception is thrown by the next call of the named method (for example "receiveMessage"), once. */
     public synchronized void failNext(String method, RuntimeException error) {
         failures.put(method, error);
+    }
+
+    /** The clock that gives the send time of every message sent from now on (what SQS returns as SentTimestamp). */
+    public synchronized void setClock(Clock clock) {
+        this.clock = clock;
     }
 
     /** Makes every hidden message of the queue visible, as if its visibility timeout had passed. */
@@ -171,7 +181,7 @@ public final class FakeSqs implements SqsClient {
     public synchronized SendMessageResponse sendMessage(SendMessageRequest request) {
         maybeFail("sendMessage");
         sendRequests.add(request);
-        Stored stored = new Stored(request.messageBody());
+        Stored stored = new Stored(request.messageBody(), clock.instant());
         queue(request.queueUrl()).messages.add(stored);
         for (Consumer<SendMessageRequest> hook : List.copyOf(afterSendHooks)) {
             hook.accept(request);
@@ -198,10 +208,15 @@ public final class FakeSqs implements SqsClient {
                 stored.handle = "handle-" + UUID.randomUUID();
                 Message.Builder message = Message.builder()
                         .messageId(stored.id).body(stored.body).receiptHandle(stored.handle);
+                Map<MessageSystemAttributeName, String> attributes = new HashMap<>();
                 if (request.messageSystemAttributeNames().contains(MessageSystemAttributeName.APPROXIMATE_RECEIVE_COUNT)) {
-                    message.attributes(Map.of(MessageSystemAttributeName.APPROXIMATE_RECEIVE_COUNT,
-                            Integer.toString(stored.receiveCount)));
+                    attributes.put(MessageSystemAttributeName.APPROXIMATE_RECEIVE_COUNT,
+                            Integer.toString(stored.receiveCount));
                 }
+                if (request.messageSystemAttributeNames().contains(MessageSystemAttributeName.SENT_TIMESTAMP)) {
+                    attributes.put(MessageSystemAttributeName.SENT_TIMESTAMP, Long.toString(stored.sent.toEpochMilli()));
+                }
+                message.attributes(attributes);
                 return ReceiveMessageResponse.builder().messages(message.build()).build();
             }
         }

@@ -41,6 +41,8 @@ final class FakeManager {
     int emptyRoundsBeforeDone;
     /** Whether the manager sends a done message at all. */
     boolean sendsDone = true;
+    /** If not null, the manager answers with a done message that carries this error and no summary file (0005). */
+    String errorDescription;
 
     // What the manager saw when the new task arrived.
     NewTask newTask;
@@ -89,6 +91,11 @@ final class FakeManager {
 
     private void sendDone(NewTask task) {
         doneSent = true;
+        if (errorDescription != null) {
+            sqs.sendMessage(r -> r.queueUrl(task.responseQueueUrl())
+                    .messageBody(codec.encode(Done.error(task.taskId(), errorDescription))));
+            return;
+        }
         byte[] summary = summaryFile.apply(task);
         S3Location summaryLocation = summaryLocation(task.taskId());
         if (summary != null) {

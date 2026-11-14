@@ -147,4 +147,35 @@ class QueuesAwsTest {
                 + Duration.between(deleted, Instant.now()).toMillis() + " ms");
         assertTrue(AwsErrors.isQueueMissing(error));
     }
+    /**
+     * manager-core, task 6.3: SQS returns the time at which it accepted a message (SentTimestamp, 0008). It is within a
+     * few seconds of this computer's clock, and two messages sent one after the other have times in that order.
+     */
+    @Test
+    void aReceivedMessageHasASendTimeNearTheComputersClockAndTwoMessagesAreInOrder() throws Exception {
+        String url = run.createResponseQueue(TASK);
+        UUID otherTask = UUID.randomUUID();
+        Done second = new Done(otherTask, new S3Location("bucket", "tasks/" + otherTask + "/summary.txt"));
+        Instant beforeFirst = Instant.now();
+        queues.send(url, DONE);
+        Instant afterFirst = Instant.now();
+        Thread.sleep(1_100);
+        queues.send(url, second);
+        Instant afterSecond = Instant.now();
+
+        Received a = queues.receive(url, Done.class).orElseThrow();
+        Received b = queues.receive(url, Done.class).orElseThrow();
+        Received first = ((Done) a.message()).taskId().equals(TASK) ? a : b;
+        Received later = first == a ? b : a;
+
+        System.out.println("QueuesAwsTest: send time of the first message " + first.sentTime() + " (computer: sent between "
+                + beforeFirst + " and " + afterFirst + "), of the second " + later.sentTime() + " (computer: sent before "
+                + afterSecond + ")");
+        Duration tolerance = Duration.ofSeconds(10);
+        assertTrue(first.sentTime().isAfter(beforeFirst.minus(tolerance)), first.sentTime().toString());
+        assertTrue(later.sentTime().isBefore(afterSecond.plus(tolerance)), later.sentTime().toString());
+        assertTrue(first.sentTime().isBefore(later.sentTime()), "the message sent first has the earlier time");
+        assertTrue(Duration.between(first.sentTime(), later.sentTime()).toMillis() >= 1_000,
+                "the times differ by about the 1.1 seconds between the two sends");
+    }
 }

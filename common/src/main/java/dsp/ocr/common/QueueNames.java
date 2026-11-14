@@ -36,4 +36,14 @@ public record QueueNames(String prefix) {
     public String response(UUID taskId) {
         return prefix + RESPONSE_PART + taskId;
     }
+
+    /** The worker queue of a manager: {@code <prefix>-worker-<manager ID>} (0001). Shorter than a response queue's name. */
+    public String worker(UUID managerId) {
+        return prefix + "-worker-" + managerId;
+    }
+
+    /** The results queue of a manager: {@code <prefix>-results-<manager ID>} (0001). Shorter than a response queue's name. */
+    public String results(UUID managerId) {
+        return prefix + "-results-" + managerId;
+    }
 }

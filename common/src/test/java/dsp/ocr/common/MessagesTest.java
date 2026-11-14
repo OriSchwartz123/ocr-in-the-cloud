@@ -28,6 +28,29 @@ class MessagesTest {
     }
 
     @Test
+    void aFinishedDoneHasTheSummaryFileAndNoError() {
+        Done done = new Done(ID, LOC);
+        assertEquals(LOC, done.summaryFile());
+        assertNull(done.errorDescription());
+    }
+
+    @Test
+    void aFailedDoneHasTheErrorAndNoSummaryFile() {
+        Done done = Done.error(ID, "input file not found: b/tasks/x/input.txt");
+        assertEquals("input file not found: b/tasks/x/input.txt", done.errorDescription());
+        assertNull(done.summaryFile());
+    }
+
+    @Test
+    void aDoneWithBothOrNeitherFails() {
+        assertThrows(MessageFormatException.class, () -> new Done(ID, LOC, "error"));
+        assertThrows(MessageFormatException.class, () -> new Done(ID, null, null));
+        assertThrows(MessageFormatException.class, () -> new Done(ID, null, ""));
+        assertThrows(MessageFormatException.class, () -> new Done(ID, null));
+        assertThrows(MessageFormatException.class, () -> Done.error(ID, ""));
+    }
+
+    @Test
     void fieldsReadBack() {
         NewTask n = new NewTask(ID, LOC, "https://queue", 5, 2);
         assertEquals(ID, n.taskId());

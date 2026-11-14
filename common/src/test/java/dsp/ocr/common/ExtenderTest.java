@@ -1,13 +1,10 @@
-package dsp.ocr.worker;
+package dsp.ocr.common;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import dsp.ocr.common.FakeSqs;
-import dsp.ocr.common.ImageTask;
-import dsp.ocr.common.Queues;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -22,7 +19,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import software.amazon.awssdk.services.sqs.model.ChangeMessageVisibilityRequest;
 
-/** Task 6.1 of worker-loop: the Extender on FakeSqs, with milliseconds instead of seconds. */
+/** The Extender on FakeSqs, with milliseconds instead of seconds (worker-loop task 6.1, moved to common by manager-core task 3.5). */
 class ExtenderTest {
     private static final UUID TASK = UUID.fromString("123e4567-e89b-12d3-a456-426614174000");
     private static final Duration INTERVAL = Duration.ofMillis(30);
@@ -30,7 +27,7 @@ class ExtenderTest {
     private final FakeSqs sqs = new FakeSqs();
     private final Queues queues = new Queues(sqs);
     private final RecordingLog log = new RecordingLog();
-    private final WorkerStop stop = new WorkerStop();
+    private final TestStop stop = new TestStop();
     private final List<Extender> extenders = new ArrayList<>();
     private String queueUrl;
 
@@ -50,8 +47,9 @@ class ExtenderTest {
         return extender;
     }
 
-    private static ImageTask task(int line) {
-        return new ImageTask(TASK, line, "http://x/" + line + ".png");
+    /** The description that the worker gives its messages: the same words as its log lines have always had. */
+    private static String task(int line) {
+        return "link http://x/" + line + ".png, task ID " + TASK + ", line " + line;
     }
 
     private static void waitUntil(BooleanSupplier condition) {
@@ -188,6 +186,33 @@ class ExtenderTest {
     }
 
     @Test
+    void aMessageRegisteredWithNoLimitIsExtendedAfterTheTimeOfTheWorkersLimit() {
+        AtomicLong now = new AtomicLong();
+        Extender extender = new Extender(queues, stop, log, INTERVAL, 60, null, now::get);
+        extenders.add(extender);
+        extender.register(queueUrl, "h1", task(1));
+        waitUntil(() -> extensionsOf("h1") >= 1);
+        now.set(Duration.ofHours(12).toNanos());
+        long before = extensionsOf("h1");
+
+        waitUntil(() -> extensionsOf("h1") >= before + 2);
+
+        assertEquals(List.of(), log.errors);
+        assertFalse(stop.isStopped());
+    }
+
+    @Test
+    void theFactoryWithoutALimitMakesAnExtenderThatExtendsForEver() {
+        Extender extender = Extender.withoutLimit(queues, stop, log, INTERVAL, 60);
+        extenders.add(extender);
+        extender.register(queueUrl, "h1", task(1));
+
+        waitUntil(() -> extensionsOf("h1") >= 3);
+
+        assertEquals(List.of(), log.errors);
+    }
+
+    @Test
     void theLimitIsMeasuredWithTheGivenClock() {
         AtomicLong now = new AtomicLong();
         Extender extender = new Extender(queues, stop, log, INTERVAL, 60, Duration.ofMinutes(5), now::get);
@@ -216,7 +241,7 @@ class ExtenderTest {
     void anErrorOfAnEntryThatEscapesTheClassificationIsCaughtByTheRound() {
         // The log itself throws once: this is an exception that no inner handler expects.
         AtomicBoolean thrown = new AtomicBoolean();
-        WorkerLog throwingOnce = new WorkerLog() {
+        Log throwingOnce = new Log() {
             @Override
             public void info(String message) {
             }
@@ -255,7 +280,7 @@ class ExtenderTest {
             FakeSqs localSqs = new FakeSqs();
             Queues localQueues = new Queues(localSqs);
             String url = localQueues.createWorkerQueue("w");
-            WorkerStop localStop = new WorkerStop();
+            TestStop localStop = new TestStop();
             localSqs.failNext("changeMessageVisibility", AwsFailures.withCode(code));
             Extender extender = new Extender(localQueues, localStop, localLog, INTERVAL, 60, Duration.ofMinutes(5));
             try {

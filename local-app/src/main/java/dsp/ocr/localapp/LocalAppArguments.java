@@ -1,5 +1,6 @@
 package dsp.ocr.localapp;
 
+import dsp.ocr.common.InputFile;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
@@ -22,7 +23,10 @@ public record LocalAppArguments(Path inputFile, String outputFile, int managerCl
         }
     }
 
-    /** Validates in this order: the count, the fifth argument, the two n values, the input file, the output file. */
+    /**
+     * Validates in this order: the count, the fifth argument, the two n values, the input file (it exists, and it has at
+     * least one line that is not blank), the output file.
+     */
     public static LocalAppArguments parse(String[] args) {
         if (args.length < 4 || args.length > 5) {
             throw new ArgumentException("expected 4 or 5 arguments but got " + args.length);
@@ -40,8 +44,26 @@ public record LocalAppArguments(Path inputFile, String outputFile, int managerCl
         if (!Files.isRegularFile(input) || !Files.isReadable(input)) {
             throw new ArgumentException("input file '" + args[0] + "' does not exist or is not a readable file");
         }
+        checkHasLinks(input, args[0]);
         checkOutputFile(input, args[1]);
         return new LocalAppArguments(input, args[1], managerClientsN, workerFilesN, terminate);
+    }
+
+    /**
+     * An input file with no line that is not blank would be a whole run on AWS for nothing, so it is rejected here, before
+     * any call to AWS (0023). The rule of what a line is, is the manager's, from the shared module; the client only asks
+     * whether there is a line and never uses the numbers (0017). A line that is not valid UTF-8 counts: the manager gives it an error line.
+     */
+    private static void checkHasLinks(Path input, String name) {
+        byte[] bytes;
+        try {
+            bytes = Files.readAllBytes(input);
+        } catch (IOException e) {
+            throw new ArgumentException("input file '" + name + "' cannot be read: " + e.getMessage());
+        }
+        if (InputFile.parse(bytes).isEmpty()) {
+            throw new ArgumentException("input file '" + name + "' has no links: it is empty, or has only blank lines");
+        }
     }
 
     /** In this order: not empty, its folder exists, it is not a folder, and it is not the input file (0019, D7). */

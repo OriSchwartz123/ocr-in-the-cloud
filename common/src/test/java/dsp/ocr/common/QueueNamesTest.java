@@ -17,6 +17,27 @@ class QueueNamesTest {
     }
 
     @Test
+    void theQueuesOfAManager() {
+        assertEquals("dsp-ocr-worker-" + ID, QueueNames.SYSTEM.worker(ID));
+        assertEquals("dsp-ocr-results-" + ID, QueueNames.SYSTEM.results(ID));
+    }
+
+    @Test
+    void theQueuesOfAManagerInATestRunFitTheLimit() {
+        QueueNames names = new QueueNames("dsp-ocr-test-a1b2c3d4");
+        assertEquals("dsp-ocr-test-a1b2c3d4-results-" + ID, names.results(ID));
+        assertEquals(66, names.results(ID).length());
+        assertEquals(65, names.worker(ID).length());
+    }
+
+    @Test
+    void theLongestPrefixAllowedStillGivesAllNamesWithinTheLimit() {
+        QueueNames names = new QueueNames("a".repeat(34));
+        assertEquals(true, names.worker(ID).length() <= 80);
+        assertEquals(true, names.results(ID).length() <= 80);
+    }
+
+    @Test
     void testPrefixNames() {
         QueueNames names = new QueueNames("dsp-ocr-test-1a2b3c4d");
         assertEquals("dsp-ocr-test-1a2b3c4d-input", names.input());

@@ -1,6 +1,7 @@
 package dsp.ocr.worker;
 
 import dsp.ocr.common.AwsErrors;
+import dsp.ocr.common.FailureStop;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -10,7 +11,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * The shared signal that a failure that will not change has happened (design D6, 0021): the worker queue or the results
  * queue is gone, or the credentials cannot work any more. The first reason wins. Safe for several threads.
  */
-final class WorkerStop {
+final class WorkerStop implements FailureStop {
     private final CountDownLatch latch = new CountDownLatch(1);
     private final AtomicReference<String> reason = new AtomicReference<>();
 
@@ -25,7 +26,8 @@ final class WorkerStop {
      * of a receipt handle is never one (0021): it is a harmless race, checked first so that no code of a failure that
      * will not change can ever catch it.
      */
-    boolean stopIfWillNotChange(Throwable error) {
+    @Override
+    public boolean stopIfWillNotChange(Throwable error) {
         if (AwsErrors.isReceiptHandleError(error)) {
             return false;
         }
@@ -49,7 +51,8 @@ final class WorkerStop {
     }
 
     /** The reason of the stop, or null if the worker was not stopped. */
-    String reason() {
+    @Override
+    public String reason() {
         return reason.get();
     }
 

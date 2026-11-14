@@ -7,6 +7,9 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -125,13 +128,57 @@ class QueuesTest {
     }
 
     @Test
+    void theSendTimeIsReturnedToTheMillisecondAndIsTheSameOnASecondReceive() {
+        Instant sent = Instant.parse("2026-11-14T10:15:30.123Z");
+        sqs.setClock(Clock.fixed(sent, ZoneOffset.UTC));
+        String url = queues.createResponseQueue(QueueNames.SYSTEM, TASK);
+        queues.send(url, DONE);
+        Received first = queues.receive(url, Done.class).orElseThrow();
+        queues.release(url, first.receiptHandle());
+        Received second = queues.receive(url, Done.class).orElseThrow();
+        assertEquals(sent, first.sentTime());
+        assertEquals(sent, second.sentTime());
+    }
+
+    @Test
+    void aMessageWithoutTheSendTimeIsABugAndThrows() {
+        String url = queues.createResponseQueue(QueueNames.SYSTEM, TASK);
+        queues.send(url, DONE);
+        Queues withoutTime = new Queues(withoutSentTimestamp(sqs), errorLog::add);
+        IllegalStateException error = assertThrows(IllegalStateException.class, () -> withoutTime.receive(url, Done.class));
+        assertTrue(error.getMessage().contains("SentTimestamp"), error.getMessage());
+    }
+
+    /** A client that answers like the fake but drops SentTimestamp from every message, as a broken service would. */
+    private static software.amazon.awssdk.services.sqs.SqsClient withoutSentTimestamp(FakeSqs fake) {
+        return (software.amazon.awssdk.services.sqs.SqsClient) java.lang.reflect.Proxy.newProxyInstance(
+                QueuesTest.class.getClassLoader(), new Class<?>[] {software.amazon.awssdk.services.sqs.SqsClient.class},
+                (proxy, method, args) -> {
+                    Object result;
+                    try {
+                        result = method.invoke(fake, args);
+                    } catch (java.lang.reflect.InvocationTargetException e) {
+                        throw e.getCause();
+                    }
+                    if (result instanceof software.amazon.awssdk.services.sqs.model.ReceiveMessageResponse response) {
+                        return response.toBuilder().messages(response.messages().stream()
+                                .map(m -> m.toBuilder().attributes(Map.of(MessageSystemAttributeName.APPROXIMATE_RECEIVE_COUNT,
+                                        m.attributes().get(MessageSystemAttributeName.APPROXIMATE_RECEIVE_COUNT))).build())
+                                .toList()).build();
+                    }
+                    return result;
+                });
+    }
+
+    @Test
     void requestAsksForTwentySecondsOneMessageAndTheReceiveCount() {
         String url = queues.createResponseQueue(QueueNames.SYSTEM, TASK);
         queues.receive(url, Done.class);
         var request = sqs.receiveRequests.get(0);
         assertEquals(20, request.waitTimeSeconds());
         assertEquals(1, request.maxNumberOfMessages());
-        assertEquals(List.of(MessageSystemAttributeName.APPROXIMATE_RECEIVE_COUNT), request.messageSystemAttributeNames());
+        assertEquals(List.of(MessageSystemAttributeName.APPROXIMATE_RECEIVE_COUNT, MessageSystemAttributeName.SENT_TIMESTAMP),
+                request.messageSystemAttributeNames());
     }
 
     @Test

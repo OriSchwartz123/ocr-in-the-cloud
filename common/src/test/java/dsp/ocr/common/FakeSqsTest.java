@@ -59,6 +59,19 @@ class FakeSqsTest {
     }
 
     @Test
+    void aMessageSentAtASetTimeIsReceivedWithThatTimeOnlyWhenAsked() {
+        String url = queue("q");
+        sqs.setClock(java.time.Clock.fixed(java.time.Instant.parse("2026-11-14T10:15:30.123Z"), java.time.ZoneOffset.UTC));
+        sqs.sendMessage(SendMessageRequest.builder().queueUrl(url).messageBody("a").build());
+        var asked = sqs.receiveMessage(ReceiveMessageRequest.builder().queueUrl(url)
+                .messageSystemAttributeNames(MessageSystemAttributeName.SENT_TIMESTAMP).build()).messages().get(0);
+        assertEquals("1794651330123", asked.attributes().get(MessageSystemAttributeName.SENT_TIMESTAMP));
+        sqs.makeAllVisible(url);
+        Message notAsked = receive(url);
+        assertEquals(null, notAsked.attributes().get(MessageSystemAttributeName.SENT_TIMESTAMP));
+    }
+
+    @Test
     void positiveVisibilityKeepsTheMessageHidden() {
         String url = queue("q");
         sqs.sendMessage(SendMessageRequest.builder().queueUrl(url).messageBody("a").build());

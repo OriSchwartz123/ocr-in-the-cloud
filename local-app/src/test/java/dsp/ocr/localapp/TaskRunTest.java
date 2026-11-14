@@ -407,6 +407,43 @@ class TaskRunTest {
         assertTrue(s3.keys(BUCKET).contains(FOLDER + "input.txt"));
     }
 
+    // ---- manager-core, 5.2: a done message with an error
+
+    @Test
+    void aDoneMessageWithAnErrorPrintsItWritesNoOutputCleansUpAndExitsWith1() throws IOException {
+        manager.errorDescription = "input file not found: bucket/tasks/x/input.txt";
+
+        assertEquals(1, run(false));
+
+        assertTrue(err().contains("the manager could not process the task"), err());
+        assertTrue(err().contains("input file not found: bucket/tasks/x/input.txt"), err());
+        assertFalse(Files.exists(output), "no output file is written");
+        assertTrue(err().contains("Nothing was left in AWS."), err());
+        assertFalse(sqs.queueExists(responseQueueUrlOrNull()), "the response queue is deleted");
+        assertEquals(List.of(), s3.keys(BUCKET), "the task folder is deleted");
+        assertEquals(List.of(), terminates());
+        assertTrue(filesInDirNames().stream().noneMatch(n -> n.endsWith(".html")));
+    }
+
+    @Test
+    void aDoneMessageWithAnErrorStillSendsTerminateWhenItWasGiven() throws IOException {
+        manager.errorDescription = "input file could not be read after 3 attempts: SdkClientException";
+
+        assertEquals(1, run(true));
+
+        assertEquals(List.of(new Terminate(TASK)), terminates());
+        assertTrue(err().contains("input file could not be read after 3 attempts"), err());
+        assertFalse(Files.exists(output));
+    }
+
+    private String responseQueueUrlOrNull() {
+        return queues.findQueueUrl(names.response(TASK)).orElse("none");
+    }
+
+    private List<String> filesInDirNames() throws IOException {
+        return filesInDir();
+    }
+
     // ---- 8.1 terminate
 
     @Test

@@ -45,7 +45,7 @@ public record WorkerArguments(Settings settings, Path tessdata, CredentialsSourc
         for (Map.Entry<String, String> entry : own.entrySet()) {
             checkValue(entry.getKey(), entry.getValue());
         }
-        CredentialsSource credentials = credentialsOf(own.get(CREDENTIALS_KEY));
+        CredentialsSource credentials = CredentialsSource.fromArgument(own.get(CREDENTIALS_KEY));
         Settings settings = SettingsLoader.fromArguments(rest.toArray(new String[0]));
         if (!own.containsKey(KEY)) {
             throw new SettingsException("missing required setting '" + KEY + "' (the folder of eng.traineddata)");
@@ -70,7 +70,7 @@ public record WorkerArguments(Settings settings, Path tessdata, CredentialsSourc
 
     private static void checkValue(String key, String value) {
         if (key.equals(CREDENTIALS_KEY)) {
-            return; // checked by credentialsOf, with a message of its own
+            return; // checked by CredentialsSource.fromArgument, with a message of its own
         }
         boolean isTessdata = key.equals(KEY);
         Pattern pattern = isTessdata ? VALUE : URL_VALUE;
@@ -78,16 +78,5 @@ public record WorkerArguments(Settings settings, Path tessdata, CredentialsSourc
             throw new SettingsException("setting '" + key + "' must be non-empty and contain only letters, digits"
                     + (isTessdata ? " and . _ : / - \\" : " and . _ : / -") + " but is '" + value + "'");
         }
-    }
-
-    private static CredentialsSource credentialsOf(String value) {
-        if (value == null || value.equals("instance")) {
-            return CredentialsSource.INSTANCE_PROFILE;
-        }
-        if (value.equals("profile")) {
-            return CredentialsSource.CREDENTIALS_FILE;
-        }
-        // The value is not printed: a key pasted by mistake must never reach a log (0009).
-        throw new SettingsException("setting '" + CREDENTIALS_KEY + "' must be 'instance' or 'profile'");
     }
 }

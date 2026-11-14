@@ -112,10 +112,22 @@ final class TaskRun {
         leftovers.add("the done message in the response queue");
         log.info().accept("task " + taskId + ": done message received");
 
-        buildHtml((Done) done.message());
-        log.info().accept("task " + taskId + ": output written to " + args.outputFile());
+        Done doneMessage = (Done) done.message();
+        if (doneMessage.errorDescription() != null) {
+            // The manager could not process the task (0005, 0022). Unlike a failed HTML build there is nothing to debug on
+            // this side, so everything is cleaned up as after a success, and the run fails with the manager's error (0020).
+            log.error().accept("task " + taskId + ": the manager could not process the task: " + doneMessage.errorDescription());
+            cleanUp(done);
+            throw new StepFailure("the manager could not process the task", doneMessage.errorDescription(), null);
+        }
 
-        // The order of 0007, 0001 and 0006: the message, then the queue, then the folder.
+        buildHtml(doneMessage);
+        log.info().accept("task " + taskId + ": output written to " + args.outputFile());
+        cleanUp(done);
+    }
+
+    /** The order of 0007, 0001 and 0006: the message, then the queue, then the folder. */
+    private void cleanUp(Received done) {
         step("deleting the done message", () -> aws.queues().delete(responseQueueUrl, done.receiptHandle()));
         leftovers.remove("the done message in the response queue");
         step("deleting the response queue", () -> aws.queues().deleteQueue(responseQueueUrl));

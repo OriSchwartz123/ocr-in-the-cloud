@@ -101,7 +101,7 @@ Alternatives: a counter checked before the receive — a check and a receive tha
 
 The start job, in the pool, for the task ID of the new task (0005, 0007):
 1. If the task ID is already in `Tasks`: remove the old handle from the extender, put the new handle in the task, register the new handle, and give the permit back (0022). Nothing else.
-2. Register the task message with the extender (D13), with the description `task <ID>`. From now on it is extended every 20 seconds.
+2. (Done by the input thread when it receives the message, before this job is handed to the pool, so that the message is extended from its receive on, 0007, even while the job waits for a thread.) The task message is registered with the extender (D13), with the description `task <ID>`, and extended every 20 seconds.
 3. Read the input file with `Storage.readBytes` (D16 for a key that does not exist or a read that fails).
 4. `InputFile.parse(bytes)` (D14).
 5. Create the `Task`, with every line number that is not blank as expected, the links in order as still to send, and the errors of the lines that are not valid UTF-8 already recorded (0023). Put it in `Tasks`.

@@ -98,3 +98,11 @@ Date: 2026-11-14. Region `us-east-1`, SDK 2.57.0, credentials from the standard 
 - A `ChangeMessageVisibility` with the receipt handle of a message that was deleted: `InvalidParameterValue`, `SqsException`, HTTP 400. This code is on no documented list (the SQS reference lists `ReceiptHandleIsInvalid` and `MessageNotInflight`). Decided by the student: a receipt handle error in an extension, a release and a delete only (0021, "The code of an invalid receipt handle on AWS").
 - A `ChangeMessageVisibility` with the receipt handle of an earlier receive, after the message was released and received again: no error; the call succeeds.
 - Meaning: the worker cannot tell by the error that an extension reached an earlier receive. 0021 explains why this does not hurt correctness (the limit of 5 minutes, and a duplicate result is harmless).
+
+## The send time of a message, and a terminate sent before the manager starts (tasks 6.2 and 6.3 of `manager-core`)
+
+Date: 2026-11-14. Region `us-east-1`, SDK 2.57.0, credentials from the standard credentials file. Run with `mvnw.cmd -Paws-tests` (`QueuesAwsTest`, `ManagerAwsTest`), with the prefix of each run.
+
+- `SentTimestamp` of a received message is the time SQS accepted it, to the millisecond, and it is the same on every receive. In `QueuesAwsTest`, a message that the computer sent between 12:52:33.868Z and 12:52:34.065Z had the send time 12:52:34.046Z; the second message, sent 1.1 seconds later, had 12:52:35.303Z. The computer's clock and SQS's agreed to within the length of the call on this computer.
+- A `terminate` sent 3 seconds before the manager started: the manager's log said `sent at 2026-11-14T12:53:07.752Z, before the launch at 2026-11-14T12:53:10.782Z` (a difference of 3.03 seconds), deleted the message, ignored it, and went on to serve a task (0008, 0022).
+- Meaning: on this computer the rule of the send time against the start of the process works with a difference of 3 seconds. The two clocks are different ones (SQS's and the computer's); on EC2 `ec2-deployment` takes the launch time of the instance (0022, "The launch time").
