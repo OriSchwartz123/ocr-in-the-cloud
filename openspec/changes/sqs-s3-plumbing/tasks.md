@@ -100,7 +100,7 @@ Every task is first verified locally, with `mvnw.cmd clean verify`, which needs 
 
 - [x] 8.1 Check the retry strategy that is actually used with SDK 2.57.0: the test of task 3.1 passes on 2.57.0, and an **[AWS]** run logs `standard` with 3 attempts for the SQS client and the S3 client. Record the result in `docs/experiments/aws-environment-test.md`.
 - [x] 8.2 **[AWS]** Check bucket creation in the region of the settings: the bucket of `StorageAwsTest` (task 7.4) is in that region, with no error about its location. If the settings are in `us-west-2`, run once with `us-east-1` as well, or record that only one region was checked. Record the result.
-- [ ] 8.3 **[AWS, by the student]** Verify the error code of expired credentials, by the procedure of design D11:
+- [x] 8.3 **MOVED to `client-aws-wiring`** (`docs/roadmap.md`, item 5), because the code that reacts to expired credentials is built there (0020). Not done in this change: the profile `expired-check` was still valid when the test ran, so both calls succeeded. `AwsErrors.EXPIRED_CREDENTIALS_CODES` stays expected, not verified. Done here: the tagged test `ExpiredCredentialsAwsTest`, which runs only with `AWS_PROFILE=expired-check`. The profile stays in the credentials file until the check runs there. The original task:
   - Add the tagged test that makes one SQS call and one S3 call, and prints only the class, the code and the status of each exception.
   - Run it with `AWS_PROFILE=expired-check` after those credentials have expired.
   - Record the codes in `docs/experiments/aws-environment-test.md`, and whether the old credentials stopped working when the session ended.

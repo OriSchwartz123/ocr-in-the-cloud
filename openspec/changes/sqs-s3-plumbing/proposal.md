@@ -72,7 +72,7 @@ None. Every requirement fits a capability that already exists.
     - Q10 (a missing summary file gets the message of a broken summary file): 0020, "A summary file that does not exist".
   - Q5–Q10 are about the client, so `client-aws-wiring` implements them (`docs/roadmap.md`, item 5). This change implements Q2, Q3 and Q4, and the recognition of a missing queue that Q7 needs.
   - The process questions, Q1 and Q11–Q13, are recorded below as P1–P4.
-- Closes in `docs/open-questions.md`, when its check is done: "The error code that SQS and S3 return for expired credentials" (Verify in the lab or in the documentation).
+- Does not close "The error code that SQS and S3 return for expired credentials" (Verify in the lab or in the documentation): its check, task 8.3, moved to `client-aws-wiring` (`docs/roadmap.md`, item 5), because the credentials that were meant to be expired were still valid.
 - How the manager and the worker are run locally against the real SQS and S3, since by Q3 they would take credentials only from `LabInstanceProfile`: raised as an open question after Q3, and decided in 0009 ("The source of the credentials in the code"): a startup argument `credentials`, `instance` by default or `profile` for a local run. This change is not affected: its AWS tests run with the source of the client.
 - No open question is left in this change.
 - Points where `code-examples/` conflicts with a decision. The decision is followed in each one (design D8):

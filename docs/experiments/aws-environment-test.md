@@ -89,4 +89,4 @@ Date: 2026-11-14. Region `us-east-1`, SDK 2.57.0, credentials from the standard 
 
 ### The error code of expired credentials (task 8.3)
 
-- Not done. The profile `expired-check` was used with `ExpiredCredentialsAwsTest`, and both calls (SQS `ListQueues`, S3 `ListBuckets`) succeeded, so its credentials were still valid. The test needs credentials that have really expired.
+- Not done here; moved to `client-aws-wiring` (`docs/roadmap.md`, item 5). The profile `expired-check` was used with `ExpiredCredentialsAwsTest`, and both calls (SQS `ListQueues`, S3 `ListBuckets`) succeeded, so its credentials were still valid. The test needs credentials that have really expired.
