@@ -155,7 +155,7 @@ final class TaskRun {
      * launches a manager under the cap. When the system is full, or the launch fails, the new task is not sent: the folder and
      * the response queue are deleted, and the run fails with the message of 0003 (0020).
      */
-    private void ensureManager() {
+    void ensureManager() { // package-private: task 7.1 of ec2-deployment runs this step alone, with no task
         List<Instances.Found> managers = step("reading the tags of the managers", () -> ec2.instances().managers());
         Instant now = ec2.clock().instant();
         for (Instances.Found manager : managers) {
