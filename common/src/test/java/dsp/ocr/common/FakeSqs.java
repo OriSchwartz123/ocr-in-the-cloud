@@ -1,0 +1,200 @@
+package dsp.ocr.common;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import software.amazon.awssdk.services.sqs.SqsClient;
+import software.amazon.awssdk.services.sqs.model.ChangeMessageVisibilityRequest;
+import software.amazon.awssdk.services.sqs.model.ChangeMessageVisibilityResponse;
+import software.amazon.awssdk.services.sqs.model.CreateQueueRequest;
+import software.amazon.awssdk.services.sqs.model.CreateQueueResponse;
+import software.amazon.awssdk.services.sqs.model.DeleteMessageRequest;
+import software.amazon.awssdk.services.sqs.model.DeleteMessageResponse;
+import software.amazon.awssdk.services.sqs.model.DeleteQueueRequest;
+import software.amazon.awssdk.services.sqs.model.DeleteQueueResponse;
+import software.amazon.awssdk.services.sqs.model.ListQueuesRequest;
+import software.amazon.awssdk.services.sqs.model.ListQueuesResponse;
+import software.amazon.awssdk.services.sqs.model.Message;
+import software.amazon.awssdk.services.sqs.model.MessageSystemAttributeName;
+import software.amazon.awssdk.services.sqs.model.QueueAttributeName;
+import software.amazon.awssdk.services.sqs.model.QueueDoesNotExistException;
+import software.amazon.awssdk.services.sqs.model.QueueNameExistsException;
+import software.amazon.awssdk.services.sqs.model.ReceiveMessageRequest;
+import software.amazon.awssdk.services.sqs.model.ReceiveMessageResponse;
+import software.amazon.awssdk.services.sqs.model.SendMessageRequest;
+import software.amazon.awssdk.services.sqs.model.SendMessageResponse;
+
+/**
+ * An in-memory SQS for local tests (design D9). It implements only the methods that the code calls; every other
+ * method keeps the SDK's default, which throws. It does not reproduce timing: a received message stays hidden until it
+ * is deleted, released (visibility 0) or made visible by the test.
+ */
+public final class FakeSqs implements SqsClient {
+    private static final String URL_PREFIX = "https://sqs.fake.amazonaws.com/000000000000/";
+
+    private static final class Stored {
+        final String id = UUID.randomUUID().toString();
+        final String body;
+        int receiveCount;
+        boolean hidden;
+        String handle;
+
+        Stored(String body) {
+            this.body = body;
+        }
+    }
+
+    private static final class FakeQueue {
+        final Map<QueueAttributeName, String> attributes;
+        final List<Stored> messages = new ArrayList<>();
+
+        FakeQueue(Map<QueueAttributeName, String> attributes) {
+            this.attributes = attributes;
+        }
+    }
+
+    private final Map<String, FakeQueue> queues = new LinkedHashMap<>();
+    private final Map<String, RuntimeException> failures = new HashMap<>();
+    public final List<CreateQueueRequest> createRequests = new ArrayList<>();
+    public final List<SendMessageRequest> sendRequests = new ArrayList<>();
+    public final List<ReceiveMessageRequest> receiveRequests = new ArrayList<>();
+    public final List<ChangeMessageVisibilityRequest> visibilityRequests = new ArrayList<>();
+    public final List<DeleteMessageRequest> deleteRequests = new ArrayList<>();
+
+    /** The given exception is thrown by the next call of the named method (for example "receiveMessage"), once. */
+    public synchronized void failNext(String method, RuntimeException error) {
+        failures.put(method, error);
+    }
+
+    /** Makes every hidden message of the queue visible, as if its visibility timeout had passed. */
+    public synchronized void makeAllVisible(String queueUrl) {
+        queue(queueUrl).messages.forEach(m -> m.hidden = false);
+    }
+
+    public synchronized int messageCount(String queueUrl) {
+        return queue(queueUrl).messages.size();
+    }
+
+    public synchronized boolean queueExists(String queueUrl) {
+        return queues.containsKey(queueUrl);
+    }
+
+    public synchronized Map<QueueAttributeName, String> attributesOf(String queueUrl) {
+        return Map.copyOf(queue(queueUrl).attributes);
+    }
+
+    public synchronized List<String> queueUrls() {
+        return List.copyOf(queues.keySet());
+    }
+
+    private void maybeFail(String method) {
+        RuntimeException error = failures.remove(method);
+        if (error != null) {
+            throw error;
+        }
+    }
+
+    private FakeQueue queue(String url) {
+        FakeQueue queue = queues.get(url);
+        if (queue == null) {
+            throw QueueDoesNotExistException.builder().message("The specified queue does not exist.").build();
+        }
+        return queue;
+    }
+
+    @Override
+    public synchronized CreateQueueResponse createQueue(CreateQueueRequest request) {
+        maybeFail("createQueue");
+        createRequests.add(request);
+        String url = URL_PREFIX + request.queueName();
+        Map<QueueAttributeName, String> attributes = new HashMap<>(request.attributes());
+        FakeQueue existing = queues.get(url);
+        if (existing == null) {
+            queues.put(url, new FakeQueue(attributes));
+        } else if (!existing.attributes.equals(attributes)) {
+            throw QueueNameExistsException.builder()
+                    .message("A queue already exists with the same name and a different value for attributes").build();
+        }
+        return CreateQueueResponse.builder().queueUrl(url).build();
+    }
+
+    @Override
+    public synchronized DeleteQueueResponse deleteQueue(DeleteQueueRequest request) {
+        maybeFail("deleteQueue");
+        queue(request.queueUrl());
+        queues.remove(request.queueUrl());
+        return DeleteQueueResponse.builder().build();
+    }
+
+    @Override
+    public synchronized SendMessageResponse sendMessage(SendMessageRequest request) {
+        maybeFail("sendMessage");
+        sendRequests.add(request);
+        Stored stored = new Stored(request.messageBody());
+        queue(request.queueUrl()).messages.add(stored);
+        return SendMessageResponse.builder().messageId(stored.id).build();
+    }
+
+    @Override
+    public synchronized ReceiveMessageResponse receiveMessage(ReceiveMessageRequest request) {
+        maybeFail("receiveMessage");
+        receiveRequests.add(request);
+        FakeQueue queue = queue(request.queueUrl());
+        for (Stored stored : queue.messages) {
+            if (!stored.hidden) {
+                stored.hidden = true;
+                stored.receiveCount++;
+                stored.handle = "handle-" + UUID.randomUUID();
+                Message.Builder message = Message.builder()
+                        .messageId(stored.id).body(stored.body).receiptHandle(stored.handle);
+                if (request.messageSystemAttributeNames().contains(MessageSystemAttributeName.APPROXIMATE_RECEIVE_COUNT)) {
+                    message.attributes(Map.of(MessageSystemAttributeName.APPROXIMATE_RECEIVE_COUNT,
+                            Integer.toString(stored.receiveCount)));
+                }
+                return ReceiveMessageResponse.builder().messages(message.build()).build();
+            }
+        }
+        return ReceiveMessageResponse.builder().build();
+    }
+
+    @Override
+    public synchronized DeleteMessageResponse deleteMessage(DeleteMessageRequest request) {
+        maybeFail("deleteMessage");
+        deleteRequests.add(request);
+        queue(request.queueUrl()).messages.removeIf(m -> request.receiptHandle().equals(m.handle));
+        return DeleteMessageResponse.builder().build();
+    }
+
+    @Override
+    public synchronized ChangeMessageVisibilityResponse changeMessageVisibility(ChangeMessageVisibilityRequest request) {
+        maybeFail("changeMessageVisibility");
+        visibilityRequests.add(request);
+        for (Stored stored : queue(request.queueUrl()).messages) {
+            if (request.receiptHandle().equals(stored.handle)) {
+                stored.hidden = request.visibilityTimeout() > 0;
+            }
+        }
+        return ChangeMessageVisibilityResponse.builder().build();
+    }
+
+    @Override
+    public synchronized ListQueuesResponse listQueues(ListQueuesRequest request) {
+        maybeFail("listQueues");
+        String prefix = request.queueNamePrefix() == null ? "" : request.queueNamePrefix();
+        List<String> urls = queues.keySet().stream()
+                .filter(u -> u.substring(URL_PREFIX.length()).startsWith(prefix)).toList();
+        return ListQueuesResponse.builder().queueUrls(urls).build();
+    }
+
+    @Override
+    public String serviceName() {
+        return "sqs";
+    }
+
+    @Override
+    public void close() {
+    }
+}

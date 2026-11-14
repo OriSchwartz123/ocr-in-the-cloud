@@ -1,0 +1,123 @@
+package dsp.ocr.common;
+
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Consumer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import software.amazon.awssdk.services.sqs.SqsClient;
+import software.amazon.awssdk.services.sqs.model.CreateQueueRequest;
+import software.amazon.awssdk.services.sqs.model.DeleteMessageRequest;
+import software.amazon.awssdk.services.sqs.model.DeleteQueueRequest;
+import software.amazon.awssdk.services.sqs.model.ChangeMessageVisibilityRequest;
+import software.amazon.awssdk.services.sqs.model.QueueAttributeName;
+import software.amazon.awssdk.services.sqs.model.ReceiveMessageRequest;
+import software.amazon.awssdk.services.sqs.model.ReceiveMessageResponse;
+import software.amazon.awssdk.services.sqs.model.SendMessageRequest;
+import software.amazon.awssdk.services.sqs.model.MessageSystemAttributeName;
+
+/**
+ * The SQS operations that every component uses (design D4, D5). It keeps no state except the SDK client, so a
+ * component can share one instance between its threads. It has no failure policy: an SDK exception reaches the caller.
+ */
+public final class Queues {
+    private static final Logger LOG = LoggerFactory.getLogger(Queues.class);
+
+    /** Visibility timeout of the shared input queue (0007). */
+    static final int INPUT_VISIBILITY_TIMEOUT_SECONDS = 60;
+    /** Long polling of every receive (0007). */
+    static final int WAIT_SECONDS = 20;
+
+    private final SqsClient sqs;
+    private final MessageCodec codec = new MessageCodec();
+    private final Consumer<String> errorLog;
+
+    public Queues(SqsClient sqs) {
+        this(sqs, LOG::error);
+    }
+
+    /** For tests: the line that is logged for a message that fails to decode goes to the given consumer. */
+    Queues(SqsClient sqs, Consumer<String> errorLog) {
+        this.sqs = sqs;
+        this.errorLog = errorLog;
+    }
+
+    /** Creates the shared input queue, with a visibility timeout of 60 seconds, and returns its URL. */
+    public String createInputQueue(QueueNames names) {
+        return sqs.createQueue(CreateQueueRequest.builder()
+                .queueName(names.input())
+                .attributes(Map.of(QueueAttributeName.VISIBILITY_TIMEOUT, Integer.toString(INPUT_VISIBILITY_TIMEOUT_SECONDS)))
+                .build()).queueUrl();
+    }
+
+    /** Creates the response queue of a task, with the default visibility timeout (30 seconds), and returns its URL. */
+    public String createResponseQueue(QueueNames names, UUID taskId) {
+        return sqs.createQueue(CreateQueueRequest.builder().queueName(names.response(taskId)).build()).queueUrl();
+    }
+
+    public void send(String queueUrl, Message message) {
+        sqs.sendMessage(SendMessageRequest.builder().queueUrl(queueUrl).messageBody(codec.encode(message)).build());
+    }
+
+    public void delete(String queueUrl, String receiptHandle) {
+        sqs.deleteMessage(DeleteMessageRequest.builder().queueUrl(queueUrl).receiptHandle(receiptHandle).build());
+    }
+
+    /** Sets the visibility timeout of a received message to the given number of seconds, counted from now. */
+    public void setVisibility(String queueUrl, String receiptHandle, int seconds) {
+        sqs.changeMessageVisibility(ChangeMessageVisibilityRequest.builder()
+                .queueUrl(queueUrl).receiptHandle(receiptHandle).visibilityTimeout(seconds).build());
+    }
+
+    /** Makes a received message visible again at once (a visibility timeout of 0, decision 0007). */
+    public void release(String queueUrl, String receiptHandle) {
+        setVisibility(queueUrl, receiptHandle, 0);
+    }
+
+    public void deleteQueue(String queueUrl) {
+        sqs.deleteQueue(DeleteQueueRequest.builder().queueUrl(queueUrl).build());
+    }
+
+    /**
+     * The one receive method of every consumer (0007, 0012): one long poll of 20 seconds for one message.
+     * Returns empty if no message arrived, or if the message failed to decode as one of the given types; such a message
+     * is logged and deleted here, whatever its receive count. The check of the receive count against 3 is the worker's.
+     */
+    public Optional<Received> receive(String queueUrl, Class<?>... types) {
+        ReceiveMessageResponse response = sqs.receiveMessage(ReceiveMessageRequest.builder()
+                .queueUrl(queueUrl)
+                .waitTimeSeconds(WAIT_SECONDS)
+                .maxNumberOfMessages(1)
+                .messageSystemAttributeNames(MessageSystemAttributeName.APPROXIMATE_RECEIVE_COUNT)
+                .build());
+        if (!response.hasMessages() || response.messages().isEmpty()) {
+            return Optional.empty();
+        }
+        software.amazon.awssdk.services.sqs.model.Message sqsMessage = response.messages().get(0);
+        Message message;
+        try {
+            message = codec.decodeOneOf(sqsMessage.body(), types);
+        } catch (MessageFormatException e) {
+            errorLog.accept(DecodeFailure.logLine(queueName(queueUrl), sqsMessage.messageId(), e, sqsMessage.body()));
+            delete(queueUrl, sqsMessage.receiptHandle());
+            return Optional.empty();
+        }
+        return Optional.of(new Received(message, sqsMessage.receiptHandle(), sqsMessage.messageId(),
+                receiveCount(sqsMessage)));
+    }
+
+    private static int receiveCount(software.amazon.awssdk.services.sqs.model.Message sqsMessage) {
+        String count = sqsMessage.attributes().get(MessageSystemAttributeName.APPROXIMATE_RECEIVE_COUNT);
+        if (count == null) {
+            // Asked for in every request; a missing count must not look like a first receive (the worker's check, 0007).
+            throw new IllegalStateException("SQS message " + sqsMessage.messageId() + " has no ApproximateReceiveCount");
+        }
+        return Integer.parseInt(count);
+    }
+
+    /** The queue's name: the last part of its URL. */
+    static String queueName(String queueUrl) {
+        return queueUrl.substring(queueUrl.lastIndexOf('/') + 1);
+    }
+}

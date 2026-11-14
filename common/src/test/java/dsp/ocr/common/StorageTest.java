@@ -1,0 +1,104 @@
+package dsp.ocr.common;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import software.amazon.awssdk.services.s3.model.BucketLocationConstraint;
+
+/** Task 6.2, on FakeS3. */
+class StorageTest {
+    private final FakeS3 s3 = new FakeS3();
+    private final Storage storage = new Storage(s3);
+
+    @Test
+    void usEast1HasNoLocationConstraint() {
+        storage.createBucketIfMissing("b", "us-east-1");
+        assertNull(s3.createRequests.get(0).createBucketConfiguration());
+        assertTrue(s3.bucketExists("b"));
+    }
+
+    @Test
+    void otherRegionsHaveTheLocationConstraint() {
+        storage.createBucketIfMissing("b", "us-west-2");
+        assertEquals(BucketLocationConstraint.US_WEST_2,
+                s3.createRequests.get(0).createBucketConfiguration().locationConstraint());
+    }
+
+    @Test
+    void bucketThatTheAccountAlreadyOwnsIsNotAnError() {
+        storage.createBucketIfMissing("b", "us-east-1");
+        storage.createBucketIfMissing("b", "us-east-1");
+        assertEquals(2, s3.createRequests.size());
+    }
+
+    @Test
+    void bucketOfAnotherAccountThrowsAnExceptionThatNamesTheBucketAndTheSetting() {
+        s3.addForeignBucket("taken");
+        IllegalStateException error = assertThrows(IllegalStateException.class,
+                () -> storage.createBucketIfMissing("taken", "us-east-1"));
+        assertTrue(error.getMessage().contains("taken"), error.getMessage());
+        assertTrue(error.getMessage().contains("s3.bucket"), error.getMessage());
+    }
+
+    @Test
+    void uploadThenReadBytesAndOpenGiveTheSameBytes(@TempDir Path dir) throws IOException {
+        storage.createBucketIfMissing("b", "us-east-1");
+        byte[] content = "hello\nworld".getBytes(StandardCharsets.UTF_8);
+        Path file = Files.write(dir.resolve("f.txt"), content);
+        S3Location location = new S3Location("b", "tasks/x/f.txt");
+        storage.upload(location, file);
+        assertArrayEquals(content, storage.readBytes(location).orElseThrow());
+        try (InputStream in = storage.open(location).orElseThrow()) {
+            assertArrayEquals(content, in.readAllBytes());
+        }
+    }
+
+    @Test
+    void missingKeyGivesEmptyResults() {
+        storage.createBucketIfMissing("b", "us-east-1");
+        S3Location missing = new S3Location("b", "none");
+        assertEquals(Optional.empty(), storage.readBytes(missing));
+        assertEquals(Optional.empty(), storage.open(missing));
+    }
+
+    @Test
+    void deleteFolderDeletesFiveObjectsInThreeCallsAndKeepsTheOthers() {
+        storage.createBucketIfMissing("b", "us-east-1");
+        s3.setPageSize(2);
+        for (int i = 0; i < 5; i++) {
+            s3.put("b", "tasks/ID/line-" + i, new byte[] {1});
+        }
+        s3.put("b", "tasks/IDx/line-0", new byte[] {1});
+        storage.deleteFolder("b", "tasks/ID/");
+        assertEquals(3, s3.deleteObjectsRequests.size());
+        assertEquals(java.util.List.of("tasks/IDx/line-0"), s3.keys("b"));
+    }
+
+    @Test
+    void deleteFolderRejectsAPrefixWithoutASlashAtTheEnd() {
+        storage.createBucketIfMissing("b", "us-east-1");
+        assertThrows(IllegalArgumentException.class, () -> storage.deleteFolder("b", "tasks/ID"));
+    }
+
+    @Test
+    void errorReportedForOneKeyInTheDeleteResponseFailsTheCall() {
+        storage.createBucketIfMissing("b", "us-east-1");
+        s3.put("b", "tasks/ID/a", new byte[] {1});
+        s3.put("b", "tasks/ID/b", new byte[] {1});
+        s3.makeUndeletable("tasks/ID/b");
+        IllegalStateException error = assertThrows(IllegalStateException.class,
+                () -> storage.deleteFolder("b", "tasks/ID/"));
+        assertTrue(error.getMessage().contains("tasks/ID/b"), error.getMessage());
+    }
+}

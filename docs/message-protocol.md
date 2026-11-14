@@ -8,6 +8,7 @@ Applies to every queue: long polling of 20 seconds on every receive (0007). A me
 
 ### Shared input queue
 
+- Name: `dsp-ocr-input` (0001).
 - How many: one, shared by all managers (0001).
 - Created by: the client, if it does not exist, the same way it creates the bucket (0001).
 - Written by: clients — new task messages and `terminate` messages (0005, 0008).
@@ -39,6 +40,7 @@ Applies to every queue: long polling of 20 seconds on every receive (0007). A me
 
 ### Response queue
 
+- Name: `dsp-ocr-response-<task ID>`, with the task ID in its standard string form (0001, 0005).
 - How many: one per client (0001).
 - Created by: the client, before it sends a task. Its name is based on the client's UUID (0001, 0005).
 - Written by: the manager — done messages (0005). If sending fails because the queue no longer exists, the manager ignores the error and does not crash: a task can reach two managers because of at-least-once delivery, and the client deletes its response queue after the first done message (0001). In that case the manager also deletes the task folder in S3, because no one will read the files (0006).

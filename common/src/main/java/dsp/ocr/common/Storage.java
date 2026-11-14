@@ -1,0 +1,113 @@
+package dsp.ocr.common;
+
+import java.io.InputStream;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.BucketAlreadyExistsException;
+import software.amazon.awssdk.services.s3.model.BucketAlreadyOwnedByYouException;
+import software.amazon.awssdk.services.s3.model.BucketLocationConstraint;
+import software.amazon.awssdk.services.s3.model.CreateBucketConfiguration;
+import software.amazon.awssdk.services.s3.model.CreateBucketRequest;
+import software.amazon.awssdk.services.s3.model.Delete;
+import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest;
+import software.amazon.awssdk.services.s3.model.DeleteObjectsResponse;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadBucketRequest;
+import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
+import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.model.S3Object;
+import software.amazon.awssdk.services.s3.waiters.S3Waiter;
+
+/**
+ * The S3 operations that every component uses (design D6). No state except the SDK client; it has no failure policy:
+ * an SDK exception reaches the caller. It returns bytes and streams only: decoding a text is the client's work.
+ */
+public final class Storage {
+    private final S3Client s3;
+
+    public Storage(S3Client s3) {
+        this.s3 = s3;
+    }
+
+    /**
+     * Creates the bucket in the given region unless the account already owns it (decision 0006). In us-east-1 the
+     * request must have no location constraint; in every other region it must have one.
+     */
+    public void createBucketIfMissing(String bucket, String region) {
+        CreateBucketRequest.Builder request = CreateBucketRequest.builder().bucket(bucket);
+        if (!"us-east-1".equals(region)) {
+            request.createBucketConfiguration(CreateBucketConfiguration.builder()
+                    .locationConstraint(BucketLocationConstraint.fromValue(region)).build());
+        }
+        try {
+            s3.createBucket(request.build());
+        } catch (BucketAlreadyOwnedByYouException e) {
+            return;
+        } catch (BucketAlreadyExistsException e) {
+            throw new IllegalStateException("bucket '" + bucket + "' (setting s3.bucket) already exists and belongs to "
+                    + "another AWS account; choose another name", e);
+        }
+        try (S3Waiter waiter = S3Waiter.builder().client(s3).build()) {
+            waiter.waitUntilBucketExists(HeadBucketRequest.builder().bucket(bucket).build());
+        }
+    }
+
+    public void upload(S3Location location, Path file) {
+        s3.putObject(PutObjectRequest.builder().bucket(location.bucket()).key(location.key()).build(),
+                RequestBody.fromFile(file));
+    }
+
+    /** The object as a stream, or empty if the key does not exist. The caller closes the stream. */
+    public Optional<InputStream> open(S3Location location) {
+        try {
+            return Optional.of(s3.getObject(GetObjectRequest.builder()
+                    .bucket(location.bucket()).key(location.key()).build()));
+        } catch (NoSuchKeyException e) {
+            return Optional.empty();
+        }
+    }
+
+    /** The object as bytes, or empty if the key does not exist. */
+    public Optional<byte[]> readBytes(S3Location location) {
+        try {
+            return Optional.of(s3.getObjectAsBytes(GetObjectRequest.builder()
+                    .bucket(location.bucket()).key(location.key()).build()).asByteArray());
+        } catch (NoSuchKeyException e) {
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * Deletes every object whose key starts with the prefix, one delete call for each page of up to 1,000 keys.
+     * The prefix must end with "/", so that "tasks/ID/" never matches "tasks/IDx/...".
+     */
+    public void deleteFolder(String bucket, String prefix) {
+        if (!prefix.endsWith("/")) {
+            throw new IllegalArgumentException("folder prefix must end with '/' but was '" + prefix + "'");
+        }
+        var pages = s3.listObjectsV2Paginator(ListObjectsV2Request.builder().bucket(bucket).prefix(prefix).build());
+        for (var page : pages) {
+            List<ObjectIdentifier> keys = new ArrayList<>();
+            for (S3Object object : page.contents()) {
+                keys.add(ObjectIdentifier.builder().key(object.key()).build());
+            }
+            if (keys.isEmpty()) {
+                continue;
+            }
+            DeleteObjectsResponse response = s3.deleteObjects(DeleteObjectsRequest.builder()
+                    .bucket(bucket).delete(Delete.builder().objects(keys).build()).build());
+            if (response.hasErrors() && !response.errors().isEmpty()) {
+                var first = response.errors().get(0);
+                throw new IllegalStateException("S3 could not delete " + response.errors().size() + " object(s) of '"
+                        + prefix + "' in bucket '" + bucket + "'; first: key=" + first.key() + " code=" + first.code()
+                        + " message=" + first.message());
+            }
+        }
+    }
+}

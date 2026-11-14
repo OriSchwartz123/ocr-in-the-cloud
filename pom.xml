@@ -30,6 +30,11 @@
         <junit.version>6.1.3</junit.version>
         <slf4j.version>2.0.20</slf4j.version>
 
+        <!-- Tests against AWS are kept apart by JUnit tags (change sqs-s3-plumbing, P3, design D10).
+             By default surefire runs no tagged test; the profiles aws-tests and aws-leftovers run only their own tag. -->
+        <test.groups></test.groups>
+        <test.excludedGroups>aws,aws-leftovers</test.excludedGroups>
+
         <!-- OCR: Tesseract through bytedeco (0010). Versions as in the spike. -->
         <bytedeco.version>1.5.14</bytedeco.version>
         <bytedeco.tesseract.version>5.5.3-1.5.14</bytedeco.tesseract.version>
@@ -142,6 +147,10 @@
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-surefire-plugin</artifactId>
                     <version>3.6.1</version>
+                    <configuration>
+                        <groups>${test.groups}</groups>
+                        <excludedGroups>${test.excludedGroups}</excludedGroups>
+                    </configuration>
                 </plugin>
                 <!-- Fat JAR: the module's classes and all dependencies in one runnable JAR. Activated by the runnable modules only. -->
                 <plugin>
@@ -178,4 +187,53 @@
             </plugins>
         </pluginManagement>
     </build>
+    <profiles>
+        <!-- mvnw -Paws-tests verify: only the tests tagged "aws". They call the real SQS and S3 (design D10).
+             Tests run in the module's folder, so the settings file is given as an absolute path. -->
+        <profile>
+            <id>aws-tests</id>
+            <properties>
+                <test.groups>aws</test.groups>
+                <test.excludedGroups></test.excludedGroups>
+            </properties>
+            <build>
+                <pluginManagement>
+                    <plugins>
+                        <plugin>
+                            <groupId>org.apache.maven.plugins</groupId>
+                            <artifactId>maven-surefire-plugin</artifactId>
+                            <configuration>
+                                <systemPropertyVariables>
+                                    <settings.file>${maven.multiModuleProjectDirectory}/config/app.properties</settings.file>
+                                </systemPropertyVariables>
+                            </configuration>
+                        </plugin>
+                    </plugins>
+                </pluginManagement>
+            </build>
+        </profile>
+        <!-- mvnw -Paws-leftovers verify: only the check that no queue, bucket or object of a test is left. -->
+        <profile>
+            <id>aws-leftovers</id>
+            <properties>
+                <test.groups>aws-leftovers</test.groups>
+                <test.excludedGroups></test.excludedGroups>
+            </properties>
+            <build>
+                <pluginManagement>
+                    <plugins>
+                        <plugin>
+                            <groupId>org.apache.maven.plugins</groupId>
+                            <artifactId>maven-surefire-plugin</artifactId>
+                            <configuration>
+                                <systemPropertyVariables>
+                                    <settings.file>${maven.multiModuleProjectDirectory}/config/app.properties</settings.file>
+                                </systemPropertyVariables>
+                            </configuration>
+                        </plugin>
+                    </plugins>
+                </pluginManagement>
+            </build>
+        </profile>
+    </profiles>
 </project>

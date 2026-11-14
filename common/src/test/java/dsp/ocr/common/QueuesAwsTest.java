@@ -1,0 +1,131 @@
+package dsp.ocr.common;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import software.amazon.awssdk.services.sqs.model.QueueAttributeName;
+import software.amazon.awssdk.services.sqs.model.QueueDoesNotExistException;
+
+/**
+ * Against the real SQS (design D10), only with {@code mvnw -Paws-tests verify}. Every queue has the prefix of the run
+ * and is deleted by {@link AwsTestRun#close()}.
+ */
+@Tag("aws")
+class QueuesAwsTest {
+    private static final UUID TASK = UUID.fromString("123e4567-e89b-12d3-a456-426614174000");
+    private static final Done DONE = new Done(TASK, new S3Location("bucket", "tasks/" + TASK + "/summary.txt"));
+
+    private AwsTestRun run;
+    private Queues queues;
+
+    @BeforeEach
+    void setUp() {
+        run = AwsTestRun.create();
+        queues = run.queues();
+    }
+
+    @AfterEach
+    void tearDown() {
+        run.close();
+    }
+
+    private String attribute(String url, QueueAttributeName name) {
+        return run.sqs().getQueueAttributes(r -> r.queueUrl(url).attributeNames(name)).attributes().get(name);
+    }
+
+    @Test
+    void inputQueueHasTimeout60AndResponseQueueHas30() {
+        String first = run.createInputQueue();
+        String second = run.createInputQueue();
+        assertEquals(first, second);
+        assertEquals("60", attribute(first, QueueAttributeName.VISIBILITY_TIMEOUT));
+        String response = run.createResponseQueue(TASK);
+        assertEquals("30", attribute(response, QueueAttributeName.VISIBILITY_TIMEOUT));
+    }
+
+    @Test
+    void sendThenReceiveGivesAnEqualMessageWithCountOneAndReleaseRaisesItToTwo() {
+        String url = run.createResponseQueue(TASK);
+        queues.send(url, DONE);   // sent at once after the create: shows whether a new queue is not ready for a moment
+        Received first = queues.receive(url, Done.class).orElseThrow();
+        assertEquals(DONE, first.message());
+        assertEquals(1, first.receiveCount());
+        queues.release(url, first.receiptHandle());
+        Received second = queues.receive(url, Done.class).orElseThrow();
+        assertEquals(DONE, second.message());
+        assertEquals(2, second.receiveCount());
+        queues.delete(url, second.receiptHandle());
+    }
+
+    @Test
+    void emptyReceiveTakesAboutTwentySeconds() {
+        String url = run.createResponseQueue(TASK);
+        Instant start = Instant.now();
+        assertTrue(queues.receive(url, Done.class).isEmpty());
+        long seconds = Duration.between(start, Instant.now()).toSeconds();
+        System.out.println("QueuesAwsTest: empty receive took " + seconds + " seconds");
+        assertTrue(seconds >= 18 && seconds <= 25, "took " + seconds);
+    }
+
+    @Test
+    void anExtensionKeepsTheMessageHiddenPastTheFirstTimeout() throws Exception {
+        String url = run.createResponseQueue(TASK);
+        queues.send(url, DONE);
+        Received first = queues.receive(url, Done.class).orElseThrow();
+        queues.setVisibility(url, first.receiptHandle(), 60);
+        Thread.sleep(32_000);   // past the default 30 seconds
+        assertTrue(queues.receive(url, Done.class).isEmpty());   // this poll ends at about 52 seconds
+        queues.delete(url, first.receiptHandle());
+    }
+
+    @Test
+    void aBodyThatIsNotAMessageIsDeletedOnItsFirstReceive() throws Exception {
+        String url = run.createResponseQueue(TASK);
+        run.sqs().sendMessage(r -> r.queueUrl(url).messageBody("hello"));
+        assertTrue(queues.receive(url, Done.class).isEmpty());
+        // Deleted, not only hidden: a hidden message would count as "not visible" for the next 30 seconds.
+        for (int i = 0; i < 12; i++) {
+            if ("0".equals(attribute(url, QueueAttributeName.APPROXIMATE_NUMBER_OF_MESSAGES_NOT_VISIBLE))
+                    && "0".equals(attribute(url, QueueAttributeName.APPROXIMATE_NUMBER_OF_MESSAGES))) {
+                return;
+            }
+            Thread.sleep(5_000);
+        }
+        throw new AssertionError("the message of the body 'hello' is still in the queue");
+    }
+
+    /** Task 8.5: the receipt handle of the last receive still deletes the message after the visibility timeout. */
+    @Test
+    void deleteWorks35SecondsAfterTheReceivePastTheDefaultTimeoutOf30() throws Exception {
+        String url = run.createResponseQueue(TASK);
+        queues.send(url, DONE);
+        Received received = queues.receive(url, Done.class).orElseThrow();
+        Thread.sleep(35_000);
+        queues.delete(url, received.receiptHandle());
+        // If the delete did not really delete, the message would be visible again and this receive would get it.
+        assertTrue(queues.receive(url, Done.class).isEmpty());
+        System.out.println("QueuesAwsTest: delete 35 s after the receive worked, and the message did not come back");
+    }
+
+    /** Task 8.4: which exception a receive from a deleted queue throws, and how long after the delete. */
+    @Test
+    void receiveFromADeletedQueueThrowsQueueDoesNotExist() throws Exception {
+        String url = run.createResponseQueue(TASK);
+        queues.deleteQueue(url);
+        Instant deleted = Instant.now();
+        QueueDoesNotExistException error = assertThrows(QueueDoesNotExistException.class,
+                () -> queues.receive(url, Done.class));
+        System.out.println("QueuesAwsTest: receive from a deleted queue threw " + error.getClass().getSimpleName()
+                + " code=" + error.awsErrorDetails().errorCode() + " status=" + error.statusCode() + " after "
+                + Duration.between(deleted, Instant.now()).toMillis() + " ms");
+        assertTrue(AwsErrors.isQueueMissing(error));
+    }
+}

@@ -62,3 +62,31 @@ Check in the AWS Academy lab the assumptions that the deployment depends on (000
 ## The OCR experiment in the same environment
 
 The Linux run of the OCR comparison was made in this environment: `t3.small`, Ubuntu 26.04.1 LTS, `standard` credit mode. Results: `docs/experiments/ocr-comparison.md`.
+
+## Checks of the first run of `sqs-s3-plumbing`
+
+Date: 2026-11-14. Region `us-east-1`, SDK 2.57.0, credentials from the standard credentials file. Run with `mvnw.cmd -Paws-tests verify`. All tests passed, and `mvnw.cmd -Paws-leftovers verify` found no queue, bucket or object with the prefix `dsp-ocr-test-`.
+
+### The retry strategy that is actually used (task 8.1)
+
+- Found: the SQS client and the S3 client both log `DefaultStandardRetryStrategy`, `maxAttempts=3`. A local test also counts exactly 3 connections of each client to a server on this computer that closes every connection.
+- Meaning: `RetryMode.STANDARD` gives three attempts in total, as 0020 assumes.
+
+### Creating a bucket in the region of the settings (task 8.2)
+
+- Found: a bucket created without a location constraint in `us-east-1` is in `us-east-1` (`getBucketLocation`), with no error; creating it again is not an error.
+- Not checked: `us-west-2`. Only one region was checked. The code sends `locationConstraint` for it, which a local test covers, not AWS.
+
+### A receive from a deleted queue (task 8.4)
+
+- Found: `QueueDoesNotExistException`, error code `AWS.SimpleQueueService.NonExistentQueue`, HTTP status 400, 156 ms after the delete.
+- Meaning: `AwsErrors.isQueueMissing` is right as it is.
+
+### A delete after the visibility timeout (task 8.5)
+
+- Found: a delete with the receipt handle of the last receive, 35 seconds after the receive (the default timeout is 30), succeeds, and the message does not come back.
+- Meaning: the client may take longer than 30 seconds to build the HTML before it deletes its done message (0007). The order of the client's shutdown does not need to change.
+
+### The error code of expired credentials (task 8.3)
+
+- Not done. The profile `expired-check` was used with `ExpiredCredentialsAwsTest`, and both calls (SQS `ListQueues`, S3 `ListBuckets`) succeeded, so its credentials were still valid. The test needs credentials that have really expired.

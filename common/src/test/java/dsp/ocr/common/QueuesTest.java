@@ -1,0 +1,166 @@
+package dsp.ocr.common;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import software.amazon.awssdk.services.sqs.model.MessageSystemAttributeName;
+import software.amazon.awssdk.services.sqs.model.QueueAttributeName;
+import software.amazon.awssdk.services.sqs.model.QueueDoesNotExistException;
+import software.amazon.awssdk.services.sqs.model.SendMessageRequest;
+
+/** Tasks 4.3 and 5.1, on FakeSqs. */
+class QueuesTest {
+    private static final UUID TASK = UUID.fromString("123e4567-e89b-12d3-a456-426614174000");
+    private static final Done DONE = new Done(TASK, new S3Location("bucket", "tasks/" + TASK + "/summary.txt"));
+
+    private final FakeSqs sqs = new FakeSqs();
+    private final List<String> errorLog = new ArrayList<>();
+    private final Queues queues = new Queues(sqs, errorLog::add);
+
+    // ---- create, send, delete, release, deleteQueue (4.3)
+
+    @Test
+    void inputQueueHasVisibilityTimeout60() {
+        String url = queues.createInputQueue(QueueNames.SYSTEM);
+        assertTrue(url.endsWith("/dsp-ocr-input"));
+        assertEquals(Map.of(QueueAttributeName.VISIBILITY_TIMEOUT, "60"), sqs.attributesOf(url));
+        assertEquals(url, queues.createInputQueue(QueueNames.SYSTEM));
+    }
+
+    @Test
+    void responseQueueHasNoAttributes() {
+        String url = queues.createResponseQueue(QueueNames.SYSTEM, TASK);
+        assertTrue(url.endsWith("/dsp-ocr-response-" + TASK));
+        assertEquals(Map.of(), sqs.attributesOf(url));
+    }
+
+    @Test
+    void sentMessageHasExactlyTheEncodedBody() {
+        String url = queues.createResponseQueue(QueueNames.SYSTEM, TASK);
+        queues.send(url, DONE);
+        SendMessageRequest sent = sqs.sendRequests.get(0);
+        assertEquals(new MessageCodec().encode(DONE), sent.messageBody());
+        assertEquals(url, sent.queueUrl());
+        assertNull(sent.delaySeconds());
+        assertFalse(sent.hasMessageAttributes());
+        assertFalse(sent.hasMessageSystemAttributes());
+    }
+
+    @Test
+    void releaseLetsTheNextReceiveReturnTheMessage() {
+        String url = queues.createResponseQueue(QueueNames.SYSTEM, TASK);
+        queues.send(url, DONE);
+        Received first = queues.receive(url, Done.class).orElseThrow();
+        assertTrue(queues.receive(url, Done.class).isEmpty());
+        queues.release(url, first.receiptHandle());
+        assertEquals(0, sqs.visibilityRequests.get(0).visibilityTimeout());
+        Received second = queues.receive(url, Done.class).orElseThrow();
+        assertEquals(2, second.receiveCount());
+    }
+
+    @Test
+    void setVisibilityKeepsTheMessageHidden() {
+        String url = queues.createResponseQueue(QueueNames.SYSTEM, TASK);
+        queues.send(url, DONE);
+        Received first = queues.receive(url, Done.class).orElseThrow();
+        queues.setVisibility(url, first.receiptHandle(), 60);
+        assertEquals(60, sqs.visibilityRequests.get(0).visibilityTimeout());
+        assertTrue(queues.receive(url, Done.class).isEmpty());
+    }
+
+    @Test
+    void afterDeleteQueueASendThrowsQueueDoesNotExist() {
+        String url = queues.createResponseQueue(QueueNames.SYSTEM, TASK);
+        queues.deleteQueue(url);
+        QueueDoesNotExistException error = assertThrows(QueueDoesNotExistException.class, () -> queues.send(url, DONE));
+        assertTrue(AwsErrors.isQueueMissing(error));
+    }
+
+    // ---- receive (5.1)
+
+    @Test
+    void validMessageGivesReceivedWithItsDetails() {
+        String url = queues.createResponseQueue(QueueNames.SYSTEM, TASK);
+        queues.send(url, DONE);
+        Received received = queues.receive(url, Done.class).orElseThrow();
+        assertEquals(DONE, received.message());
+        assertFalse(received.receiptHandle().isEmpty());
+        assertFalse(received.sqsMessageId().isEmpty());
+        assertEquals(1, received.receiveCount());
+        queues.delete(url, received.receiptHandle());
+        assertEquals(0, sqs.messageCount(url));
+    }
+
+    @Test
+    void requestAsksForTwentySecondsOneMessageAndTheReceiveCount() {
+        String url = queues.createResponseQueue(QueueNames.SYSTEM, TASK);
+        queues.receive(url, Done.class);
+        var request = sqs.receiveRequests.get(0);
+        assertEquals(20, request.waitTimeSeconds());
+        assertEquals(1, request.maxNumberOfMessages());
+        assertEquals(List.of(MessageSystemAttributeName.APPROXIMATE_RECEIVE_COUNT), request.messageSystemAttributeNames());
+    }
+
+    @Test
+    void emptyQueueGivesEmptyResult() {
+        String url = queues.createResponseQueue(QueueNames.SYSTEM, TASK);
+        assertEquals(Optional.empty(), queues.receive(url, Done.class));
+        assertTrue(errorLog.isEmpty());
+    }
+
+    @Test
+    void undecodableBodiesAreLoggedDeletedAndGiveNothing() {
+        String doneWithUnknownField = new MessageCodec().encode(DONE).replace("{", "{\"extra\":1,");
+        String ocrResult = new MessageCodec().encode(
+                OcrResult.error(TASK, 1, "http://x/y.png", "bad"));
+        for (String body : List.of("hello", doneWithUnknownField, "null", ocrResult)) {
+            errorLog.clear();
+            String url = queues.createResponseQueue(QueueNames.SYSTEM, TASK);
+            sqs.sendMessage(SendMessageRequest.builder().queueUrl(url).messageBody(body).build());
+            assertEquals(Optional.empty(), queues.receive(url, Done.class), body);
+            assertEquals(0, sqs.messageCount(url), body);
+            assertEquals(1, errorLog.size(), body);
+            String line = errorLog.get(0);
+            assertTrue(line.contains("queue=dsp-ocr-response-" + TASK), line);
+            assertTrue(line.contains("sqsMessageId="), line);
+            assertTrue(line.contains("error="), line);
+            assertTrue(line.contains("body=" + body), line);
+        }
+    }
+
+    @Test
+    void longBodyIsLoggedWithItsFirst500CharactersOnly() {
+        String url = queues.createResponseQueue(QueueNames.SYSTEM, TASK);
+        String body = "x".repeat(10_000);
+        sqs.sendMessage(SendMessageRequest.builder().queueUrl(url).messageBody(body).build());
+        assertTrue(queues.receive(url, Done.class).isEmpty());
+        assertTrue(errorLog.get(0).endsWith("body=" + "x".repeat(500)));
+    }
+
+    @Test
+    void failingDeleteOfAnUndecodableMessageIsThrown() {
+        String url = queues.createResponseQueue(QueueNames.SYSTEM, TASK);
+        sqs.sendMessage(SendMessageRequest.builder().queueUrl(url).messageBody("hello").build());
+        IllegalStateException error = new IllegalStateException("boom");
+        sqs.failNext("deleteMessage", error);
+        assertSame(error, assertThrows(IllegalStateException.class, () -> queues.receive(url, Done.class)));
+    }
+
+    @Test
+    void failingReceiveIsThrown() {
+        String url = queues.createResponseQueue(QueueNames.SYSTEM, TASK);
+        IllegalStateException error = new IllegalStateException("boom");
+        sqs.failNext("receiveMessage", error);
+        assertSame(error, assertThrows(IllegalStateException.class, () -> queues.receive(url, Done.class)));
+    }
+}
