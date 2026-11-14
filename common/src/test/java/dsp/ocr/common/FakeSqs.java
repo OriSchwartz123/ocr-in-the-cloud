@@ -263,6 +263,11 @@ public final class FakeSqs implements SqsClient {
         visibilityRequests.add(request);
         for (Stored stored : queue(request.queueUrl()).messages) {
             if (request.receiptHandle().equals(stored.handle)) {
+                if (!stored.hidden) {
+                    // As SQS: a message that is visible again (its timeout passed, or a test made it visible) is not in flight,
+                    // so its old handle cannot hide it again. Without this, an extender hides it again and no receive finds it.
+                    throw AwsFailures.withCode("MessageNotInflight");
+                }
                 stored.hidden = request.visibilityTimeout() > 0;
             }
         }

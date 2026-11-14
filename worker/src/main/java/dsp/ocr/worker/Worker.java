@@ -125,7 +125,7 @@ public final class Worker {
         for (int i = 0; i < engines.size(); i++) {
             ImageProcessor processor = new ImageProcessor(downloader, engines.get(i), log);
             ImageTaskHandler handler = new ImageTaskHandler(queues, storage, arguments.settings().s3Bucket(),
-                    arguments.workerQueueUrl(), arguments.resultsQueueUrl(), processor::process, extender, stop, log);
+                    arguments.workerQueueUrl(), arguments.resultsQueueUrl(), processor::process, processor::lastTimes, extender, stop, log);
             Thread thread = new Thread(new ProcessingLoop(queues, arguments.workerQueueUrl(), handler, stop,
                     environment.sleeper(), log), "processing-" + (i + 1));
             thread.setDaemon(true);

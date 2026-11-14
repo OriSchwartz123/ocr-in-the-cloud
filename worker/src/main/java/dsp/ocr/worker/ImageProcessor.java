@@ -17,6 +17,7 @@ public final class ImageProcessor {
     private final ImageDownloader downloader;
     private final TextRecognizer recognizer;
     private final WorkerLog log;
+    private volatile ImageTimes lastTimes = ImageTimes.UNKNOWN;
 
     public ImageProcessor(ImageDownloader downloader, TextRecognizer recognizer) {
         this(downloader, recognizer, WorkerLog.of(LOG));
@@ -28,12 +29,32 @@ public final class ImageProcessor {
         this.log = log;
     }
 
+    /**
+     * The times of the last call of {@link #process} on this object. One processor belongs to one processing thread
+     * (the worker makes one for each), so the value is read by the thread that wrote it, right after the call.
+     */
+    ImageTimes lastTimes() {
+        return lastTimes;
+    }
+
     public ImageOutcome process(String link) {
         Path file = null;
         ImageOutcome outcome;
+        long start = System.nanoTime();
+        long downloadMillis = ImageTimes.NOT_RUN;
+        long ocrMillis = ImageTimes.NOT_RUN;
         try {
-            file = downloader.download(link);
-            outcome = new ImageOutcome.Success(recognizer.recognize(file));
+            try {
+                file = downloader.download(link);
+            } finally {
+                downloadMillis = millisSince(start);
+            }
+            long ocrStart = System.nanoTime();
+            try {
+                outcome = new ImageOutcome.Success(recognizer.recognize(file));
+            } finally {
+                ocrMillis = millisSince(ocrStart);
+            }
         } catch (ImageError e) {
             outcome = e.outcome();
         } catch (OutOfMemoryError e) {
@@ -48,11 +69,16 @@ public final class ImageProcessor {
             outcome = ErrorClassifier.classifyException(e);
         } finally {
             deleteQuietly(file);
+            lastTimes = new ImageTimes(downloadMillis, ocrMillis);
         }
         if (!(outcome instanceof ImageOutcome.Success)) {
             log.warn("image " + link + " ended with " + outcome);
         }
         return outcome;
+    }
+
+    private static long millisSince(long startNanos) {
+        return (System.nanoTime() - startNanos) / 1_000_000;
     }
 
     private static void deleteQuietly(Path file) {

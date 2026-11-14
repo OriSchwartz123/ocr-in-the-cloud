@@ -72,6 +72,21 @@ class FakeSqsTest {
     }
 
     @Test
+    void anExtensionOfAMessageThatIsVisibleAgainFailsAndDoesNotHideItAgain() {
+        String url = queue("q");
+        sqs.sendMessage(SendMessageRequest.builder().queueUrl(url).messageBody("a").build());
+        Message first = receive(url);
+        sqs.makeAllVisible(url); // as if the visibility timeout had passed
+
+        var error = assertThrows(software.amazon.awssdk.awscore.exception.AwsServiceException.class,
+                () -> sqs.changeMessageVisibility(ChangeMessageVisibilityRequest.builder().queueUrl(url)
+                        .receiptHandle(first.receiptHandle()).visibilityTimeout(60).build()));
+
+        assertEquals("MessageNotInflight", error.awsErrorDetails().errorCode());
+        assertEquals("a", receive(url).body(), "the message is still visible, and a receive finds it");
+    }
+
+    @Test
     void positiveVisibilityKeepsTheMessageHidden() {
         String url = queue("q");
         sqs.sendMessage(SendMessageRequest.builder().queueUrl(url).messageBody("a").build());

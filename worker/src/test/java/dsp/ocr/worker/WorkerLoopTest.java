@@ -165,6 +165,69 @@ class WorkerLoopTest {
         assertEquals(1, running.endByDeletingTheWorkerQueue());
     }
 
+    // ---- Task 5.1 of ec2-deployment (0024): one info line per image
+
+    /** The info lines of the worker's log that are about the given line of the task. */
+    private List<String> imageLines(int line) {
+        return env.log.infos.stream().filter(l -> l.contains(TASK.toString()) && l.contains("line " + line + ":")).toList();
+    }
+
+    @Test
+    void aSuccessfulImageHasOneInfoLineWithTheTaskIdTheLineNumberTheOutcomeAndTheTwoTimes() {
+        sendTask(3, server.url("/image.png"));
+        TestEnvironment.Running running = env.new Running();
+
+        waitForResults(1);
+
+        List<String> lines = imageLines(3);
+        assertEquals(1, lines.size(), env.log.infos.toString());
+        assertTrue(lines.get(0).matches(".*image " + TASK + " line 3: success, download \\d+ ms, ocr \\d+ ms.*"), lines.get(0));
+        assertEquals(1, running.endByDeletingTheWorkerQueue());
+    }
+
+    @Test
+    void aPermanentErrorHasOneInfoLineWithTheOutcomeAndTheTimeOfTheDownloadOnly() {
+        sendTask(4, server.url("/status/404"));
+        TestEnvironment.Running running = env.new Running();
+
+        assertFalse(waitForResults(1).get(0).success());
+
+        List<String> lines = imageLines(4);
+        assertEquals(1, lines.size(), env.log.infos.toString());
+        assertTrue(lines.get(0).matches(".*image " + TASK + " line 4: permanent error, download \\d+ ms, no ocr.*"), lines.get(0));
+        assertEquals(1, running.endByDeletingTheWorkerQueue());
+    }
+
+    @Test
+    void aTransientErrorHasOneInfoLineForEveryProcessingOfTheImage() {
+        sendTask(5, server.url("/status/503"));
+        TestEnvironment.Running running = env.new Running();
+
+        // Released on every attempt; the fourth receive ends it with an error result (0007), and processes nothing.
+        assertEquals("failed after 3 attempts", waitForResults(1).get(0).errorDescription());
+
+        List<String> lines = imageLines(5);
+        assertEquals(3, lines.size(), env.log.infos.toString());
+        lines.forEach(l -> assertTrue(l.matches(".*image " + TASK + " line 5: transient error, download \\d+ ms, no ocr.*"), l));
+        assertEquals(1, running.endByDeletingTheWorkerQueue());
+    }
+
+    @Test
+    void aFailureOfTheOcrIsALineWithBothTimes() {
+        env.engineFactory = tessdata -> new FakeEngine(image -> {
+            throw new IllegalStateException("boom");
+        });
+        sendTask(6, server.url("/image.png"));
+        TestEnvironment.Running running = env.new Running();
+
+        waitForResults(1);
+
+        assertTrue(imageLines(6).stream().allMatch(l -> l.matches(".*line 6: transient error, download \\d+ ms, ocr \\d+ ms.*")),
+                imageLines(6).toString());
+        assertEquals(3, imageLines(6).size());
+        assertEquals(1, running.endByDeletingTheWorkerQueue());
+    }
+
     @Test
     void aValueOfTheCredentialsArgumentIsNeverPrinted() {
         int status = Worker.run(env.arguments("credentials=NOT-A-REAL-VALUE"), env.err, env.environment());

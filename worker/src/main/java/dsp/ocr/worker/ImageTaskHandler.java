@@ -8,6 +8,7 @@ import dsp.ocr.common.Received;
 import dsp.ocr.common.S3Location;
 import dsp.ocr.common.Storage;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * Handles one received image task on one thread, from the check of the receive count to the delete or the release
@@ -31,9 +32,18 @@ final class ImageTaskHandler {
     private final Extender extender;
     private final WorkerStop stop;
     private final WorkerLog log;
+    private final Supplier<ImageTimes> times;
 
     ImageTaskHandler(Queues queues, Storage storage, String bucket, String workerQueueUrl, String resultsQueueUrl,
                      Function<String, ImageOutcome> processor, Extender extender, WorkerStop stop, WorkerLog log) {
+        this(queues, storage, bucket, workerQueueUrl, resultsQueueUrl, processor, () -> ImageTimes.UNKNOWN, extender, stop, log);
+    }
+
+    /** {@code times} gives the times of the call of {@code processor} that just ended, on the same thread (0024). */
+    ImageTaskHandler(Queues queues, Storage storage, String bucket, String workerQueueUrl, String resultsQueueUrl,
+                     Function<String, ImageOutcome> processor, Supplier<ImageTimes> times, Extender extender,
+                     WorkerStop stop, WorkerLog log) {
+        this.times = times;
         this.queues = queues;
         this.storage = storage;
         this.bucket = bucket;
@@ -55,6 +65,9 @@ final class ImageTaskHandler {
             }
             extender.register(workerQueueUrl, handle, task);
             ImageOutcome outcome = processor.apply(task.link());
+            // One info line for every processing of an image, whatever the outcome (0024).
+            log.info("image " + task.taskId() + " line " + task.lineNumber() + ": " + describe(outcome) + ", "
+                    + times.get().describe());
             // The outcome type is sealed with exactly these three cases (Java 17 has no pattern switch).
             if (outcome instanceof ImageOutcome.Success success) {
                 succeeded(received, task, success.text());
@@ -72,6 +85,13 @@ final class ImageTaskHandler {
             log.error("unexpected failure while handling a message (" + Extender.describe(task) + ")", bug);
             release(received, task);
         }
+    }
+
+    private static String describe(ImageOutcome outcome) {
+        if (outcome instanceof ImageOutcome.Success) {
+            return "success";
+        }
+        return outcome instanceof ImageOutcome.PermanentError ? "permanent error" : "transient error";
     }
 
     private void tooManyAttempts(Received received, ImageTask task) {
