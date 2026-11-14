@@ -152,7 +152,7 @@ Every change writes its requirements into these specs (`openspec/specs/<capabili
 
 ## 12. readme-and-measurement
 
-- Includes: the README with all mandatory sections; a run on the sample input file with timing; the improvements from `docs/improvements.md`. In addition, two README sections:
+- Includes: the README with all mandatory sections; a run on the sample input file with timing; the improvements from `docs/improvements.md`. In the "How to run" section: S3 bucket names are global, shared by every AWS account, so whoever runs the system, the examiner included, must choose a unique `s3.bucket` in `config/app.properties`; a name that another account owns gives `AccessDenied` (found in `local-integration`). In addition, two README sections:
   - "OCR library choice": what was tested, how, the results from Windows and from Linux, and why bytedeco was chosen (`docs/experiments/ocr-comparison.md`, 0010).
   - "AWS Academy environment check" (`docs/experiments/aws-environment-test.md`).
 - Demonstration of three managers in parallel (0015). The recipe:
