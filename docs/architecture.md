@@ -50,21 +50,23 @@ Does not:
 
 Startup:
 1. User-data downloads the manager JAR from the `jars` folder in S3. (0006, 0009)
-2. Creates its worker queue and results queue. Why before launching workers: the workers receive the queue URLs when they are launched. (0001)
-3. Tags its own instance: manager role, current number of clients, capacity (manager-clients-n), status active, heartbeat timestamp. (0002)
-4. Starts the heartbeat thread, which every 30 seconds updates the timestamp and checks its tag for "marked for shutdown". Why a dedicated thread: a slow manager must not look dead. Why the tag check: a `terminate` message reaches only one manager, and the tag reaches every manager. (0002, 0008)
+2. Reads its arguments: the six settings, `credentials`, and `manager.clients.n` and `worker.files.n`, the values of the client that launched it. Checks its one source of credentials once, before its first call. (0004, 0009)
+3. Generates its manager ID, a UUID, and creates its worker queue `dsp-ocr-worker-<manager ID>` and results queue `dsp-ocr-results-<manager ID>`. Why before launching workers: the workers receive the queue URLs when they are launched. (0001)
+4. Threads: an input thread and a results thread that only receive, and hand the work to a pool keyed by the task ID, so the work of one task runs in sequence and different tasks run in parallel; one scheduler thread that extends the task messages. Why: a large file of one client never blocks the others, and exactly one thread sees that a task is complete, so one summary file and one done message are sent. (0022)
+5. Tags its own instance: manager role, current number of clients, capacity (manager-clients-n), status active, heartbeat timestamp. (0002)
+6. Starts the heartbeat thread, which every 30 seconds updates the timestamp and checks its tag for "marked for shutdown". Why a dedicated thread: a slow manager must not look dead. Why the tag check: a `terminate` message reaches only one manager, and the tag reaches every manager. (0002, 0008)
 
 Main loop:
 1. Receives a task from the shared input queue, with long polling of 20 seconds, only when it has free capacity. Why: this way the manager-clients-n limit is maintained by itself — a full manager simply does not receive. (0001, 0007)
 2. Keeps the task message invisible, and extends its visibility timeout every 20 seconds until it deletes it. Why: if the manager crashes, the extension stops and the task returns to the shared input queue for another manager. (0001, 0007, 0008)
 3. Downloads the input file from S3. (0006)
-4. Sends one image task per line of the input file to its worker queue: type, task ID, line number, link. (0005)
+4. Sends one image task per link of the input file to its worker queue, one `SendMessage` each: type, task ID, line number, link. The line number of a link is its line in the file; a blank line (empty, or only spaces and tabs) is skipped; `\r` and the empty text after the last line break are not lines; each line is decoded as strict UTF-8, and a line with invalid bytes gets an error line from the manager instead of an image task. The rule is one function in the shared module, which the client also uses to reject an input file with no links at startup. (0005, 0022, 0023)
 5. Counts all of the system's running instances in EC2. Why: excess instances are launched and only then shut down, and 20 instances deactivate the account. (0003)
 6. Computes m = ceil(messages in its worker queue / n), counting waiting and in-flight messages of all its tasks, and target = min(m, per-manager worker cap, k + free slots under the global instance cap). (0003)
 7. Launches target − k workers, with `LabInstanceProfile`, with shutdown from inside set to terminate, and with the queue URLs. If launching fails, continues with the workers it has. (0001, 0003, 0008, 0009)
 8. Receives each OCR result, records it by task ID and line number, and only then deletes it. A duplicate result only updates the same line. Why: deleting before recording and then crashing loses the result, and the task will not finish. (0005, 0007)
 9. In the periodic check, repeats steps 5–7, and retries a worker launch that failed. If more workers are running than required over a sustained period, shuts down one worker, leaving a small margin. Why hysteresis: saves money without shutting down and launching workers over and over. (0003)
-10. When there is a result for every line of a task, writes the summary file to `tasks/<task ID>/`: one JSON line per image, sorted by line number, with the S3 location of the text or the error description. Why S3 locations and not the texts: the manager does not download any text, and does not do more than it needs to. (0005, 0006)
+10. When there is a result for every line of a task, writes the summary file to `tasks/<task ID>/summary.jsonl`: one JSON line per image, sorted by line number, with the S3 location of the text or the error description. Why S3 locations and not the texts: the manager does not download any text, and does not do more than it needs to. (0005, 0006)
 11. Sends the done message to the client's response queue. (0001, 0005)
 12. If sending the done message fails because the response queue no longer exists, ignores the error and does not crash. Why: a task can reach two managers because of at-least-once delivery; the client has already received a done message from the first manager and deleted its response queue. (0001)
 13. In that case, also deletes the task folder in S3. Why: the response queue is deleted only when the client has finished successfully or when the cleanup script has run, so no one will read the files; without this, the folder that this manager's workers created again after the client deleted it would be left orphaned. (0006)

@@ -16,7 +16,6 @@ Questions that are still open. A change in OpenSpec states which item here it cl
 
 ## Manager
 
-- Which threads, and what is the role of each one?
 - Turn on "Allow tags in instance metadata", so that the manager reads its "marked for shutdown" tag without a call to EC2? It is off by default (`docs/experiments/aws-environment-test.md`).
 
 ## Worker
@@ -50,5 +49,9 @@ Questions that are still open. A change in OpenSpec states which item here it cl
 
 ## manager-core
 
-- Blank lines and a final line break in the input file: does a blank line get a line number and an image task (and so an error line in the output), or is it skipped; and is the empty "line" after a final line break ignored? `samples/input-example.txt` ends with a line break, so a naive split gives an empty 25th line. Decided together with what happens to an input file with no links (0019).
-- Should a summary line (0017), and the OCR result it is copied from, reject on creation a link or an error description that cannot be written as UTF-8 (an unpaired surrogate), so that the manager can never write such a summary line? `fix-summary-errors` rejects it only when the client reads the summary (`SummaryException`), which does not change 0017's list of validations. Moving the check into the records would add a validation to 0017 and 0005 and change the manager's side too. The only source of such a character is the input file, so the decision is tied to how the manager decodes the input file in `manager-core`: a strict decoding, as in 0018 (invalid bytes are reported and never replaced), would prevent the character from entering at all. To decide in `manager-core`.
+The options and their pros and cons are in `openspec/changes/manager-core/proposal.md`.
+
+- The size of the manager's pool, and how long one job of a task may run (Q1.1; 0022 decides the pool keyed by the task ID).
+- The launch time of a manager: the student chose a message that the manager sends to its own results queue at startup, whose `SentTimestamp` is the launch time. Two points to answer before it is recorded: the type of that message, and that it is not the launch time of the instance that 0008 names (Q6).
+- A shared input queue that disappears while the manager runs: a failure that will not change, or not (Q9.4).
+- An input file that does not exist in S3, or cannot be read: how the client is told, which failures count, and what the client does then (Q14).

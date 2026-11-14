@@ -14,6 +14,10 @@ The system has four message flows: new task, image task, OCR result and done. Th
 
 - The decision above leaves the names of the worker queue and the results queue to the change that creates them, `manager-core`. The tests of `worker-loop` need both queues before there is a manager, and the visibility timeout of the worker queue, 60 seconds (0007), is set when the queue is created. Raised as Q2 in the `worker-loop` proposal.
 
+### The names of the worker queue and the results queue
+
+- "Creating the worker queue before the manager exists" left the product's names to `manager-core`, and said they need a manager ID, which was not defined. Raised as Q4 in the `manager-core` proposal.
+
 ## Decision
 
 - One input queue, shared by all managers. A manager receives a task only when it has free capacity. While working on a task, it keeps the task's message invisible and extends its visibility timeout with a heartbeat, and deletes it only after it has sent the done message to the client.
@@ -38,6 +42,12 @@ The system has four message flows: new task, image task, OCR result and done. Th
 - `worker-loop` adds both methods, and its tests give names with the run's prefix. `manager-core` decides the product's names and calls the same methods.
 - The worker never builds a queue name: it gets the URLs of both queues as arguments (0011, "The worker's queue URL arguments").
 
+### The names of the worker queue and the results queue
+
+- The manager generates a UUID at startup, its manager ID, and logs it.
+- Its worker queue is `dsp-ocr-worker-<manager ID>` and its results queue `dsp-ocr-results-<manager ID>`, with the ID in its standard string form, built by the same class as the other names.
+- The same on a local computer and on EC2. `ec2-deployment` may also put the ID in a tag of the instance.
+
 ## Why
 
 - Principle: a shared queue fits when every consumer can handle every message. In the input queue this holds — every manager can handle every task. In the response queue it does not hold — each response has one client.
@@ -55,6 +65,11 @@ The system has four message flows: new task, image task, OCR result and done. Th
 
 - The 60 seconds of 0007 are in the product's code, and are tested against AWS before the manager exists.
 - Nothing about the names is decided before the change that owns them.
+
+### The names of the worker queue and the results queue
+
+- No call to AWS is needed to get the ID, and the code is the same on a computer and on EC2.
+- The lengths fit the SQS limit of 80 characters: with the prefix of a test run, the results queue is 66 characters, shorter than a test's response queue.
 
 ## Options considered and rejected
 
@@ -78,6 +93,10 @@ The system has four message flows: new task, image task, OCR result and done. Th
 - Deciding the names now, for example `dsp-ocr-worker-<manager ID>` and `dsp-ocr-results-<manager ID>`: needs a manager ID, which is not defined yet.
 - Creating the queues in the tests with direct SDK calls: the 60 seconds would be in test code only, until `manager-core`.
 
+### The names of the worker queue and the results queue
+
+- The EC2 instance ID on EC2, and a UUID on a local computer: the console would show the owner of a queue at once, but there would be two forms of ID, and a local run would test the other one.
+
 ## Consequences
 
 - A task may reach two managers because of at-least-once delivery. After the first done message, the client deletes its response queue, so a second done message never reaches it: either it is deleted together with the queue, or sending it fails because the queue no longer exists. A manager whose done message fails for this reason ignores the error and does not crash.
@@ -92,3 +111,7 @@ The system has four message flows: new task, image task, OCR result and done. Th
 ### Creating the worker queue before the manager exists
 
 - The two methods have no caller in the product until `manager-core`.
+
+### The names of the worker queue and the results queue
+
+- The console does not show which instance owns a queue until the ID is in a tag. The manager's log names the ID and both queues.

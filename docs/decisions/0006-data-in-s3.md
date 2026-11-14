@@ -14,6 +14,10 @@ According to the assignment, the texts are uploaded to S3 (assignment p. 1), the
 
 - The decision above puts the texts in `tasks/<task ID>/texts/`, one file per line, and leaves the key to `worker-loop`. The client decodes a text as strict UTF-8 (0018). Raised as Q10 in the `worker-loop` proposal.
 
+### The key of the summary file
+
+- "The key of the input file" left the key of the summary file to `manager-core`, which writes it. The summary file has one JSON object per line (0017). Raised as Q12 in the `manager-core` proposal.
+
 ## Decision
 
 - The text extracted from each image is always uploaded to S3, and the message contains only its S3 location.
@@ -38,6 +42,10 @@ According to the assignment, the texts are uploaded to S3 (assignment p. 1), the
 - The body is the text as UTF-8 bytes, with the content type `text/plain; charset=utf-8`.
 - A second result for the same line overwrites the same key (0008).
 
+### The key of the summary file
+
+- The manager writes the summary file to `tasks/<task ID>/summary.jsonl`, as UTF-8, with the content type `text/plain; charset=utf-8`. Every line ends with a line break. A task with no lines has an empty file.
+
 ## Why
 
 - Text in S3: one code path, no message size problem, and it matches the assignment's summary ("upload the extracted texts to S3").
@@ -60,6 +68,10 @@ According to the assignment, the texts are uploaded to S3 (assignment p. 1), the
 
 - The line number identifies an image within a task (0005), so the key needs nothing else, and a repeated attempt overwrites its own object.
 - `.txt` and the content type make the object readable in the console. UTF-8 is what the client decodes (0018).
+
+### The key of the summary file
+
+- `.jsonl` names the format, one JSON object per line; the content type makes the console show it as text.
 
 ## Options considered and rejected
 
@@ -84,6 +96,11 @@ According to the assignment, the texts are uploaded to S3 (assignment p. 1), the
 - No extension, `tasks/<task ID>/texts/7`: works the same, but the console does not show it as text.
 - Leading zeros, `tasks/<task ID>/texts/00007.txt`, so that a listing is in line order: a fixed width limits the number of lines, and nothing lists the folder in order; the summary file gives the locations.
 
+### The key of the summary file
+
+- `summary.json`: the file is not one JSON document, so the name misleads.
+- `summary.txt`: does not say that each line is JSON.
+
 ## Consequences
 
 - A write to S3 per image, and a read from S3 per image at the client. At our scale the cost is negligible.
@@ -95,3 +112,7 @@ According to the assignment, the texts are uploaded to S3 (assignment p. 1), the
 ### The key of a text object
 
 - The manager copies the location from the OCR result into the summary file; it never builds the key itself.
+
+### The key of the summary file
+
+- The client does not depend on the key: it takes the location from the done message (0005).

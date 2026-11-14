@@ -6,7 +6,8 @@ Improvements that are not part of the current design. To be used by the README. 
 - Automatic retry by the client when the system is full or when a launch failed.
 - A "system-wide shutdown" that blocks launching new managers after `terminate`, using a flag file in S3.
 - Saving the manager's state in S3, so that a replacement manager continues from the same point instead of starting over.
-- Sending and receiving several messages in one call.
+- Sending and receiving several messages in one call. For example, the manager sends one `SendMessage` per line of an input file (0022); `SendMessageBatch` sends 10 per call.
+- A check of the receive count of a new task at the manager, against a task that crashes every manager that receives it (0022).
 - Deployment across two regions, with a cap of 18 instances.
 - Merging duplicate links within a task.
 - A timeout at the client that grows with the number of lines in the input file, instead of a fixed one: the client reports that the task did not finish and exits, after deleting its response queue and its task folder. It protects against a task that never finishes because one of its messages failed to decode and was deleted (0012). 0008 rejected a fixed timeout because a large file can take a legitimate amount of time; a timeout proportional to the number of lines answers that reason.

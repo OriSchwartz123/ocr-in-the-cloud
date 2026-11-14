@@ -19,6 +19,10 @@ The run command uses one JAR (assignment p. 3), but the OCR dependencies belong 
 
 - "No credentials at the client's startup" left to the worker's own change whether it checks the same way. A check of the credentials file alone would not catch a local run that forgot `credentials=profile`, or an instance launched without `LabInstanceProfile`. Raised as Q3 in the `worker-loop` proposal.
 
+### No credentials at the manager's startup
+
+- "No credentials at the client's startup" left to the manager's own change whether it checks the same way. Raised as Q5.2 in the `manager-core` proposal.
+
 ## Decision
 
 - A multi-module Maven project: `common`, `local-app`, `manager`, `worker`. Each module produces its own JAR. The JAR of `local-app` is `yourjar.jar` from the run command. The OCR dependencies are only in the `pom.xml` of `worker`.
@@ -57,6 +61,10 @@ The run command uses one JAR (assignment p. 3), but the OCR dependencies belong 
 - If there are none, it prints an error that names the source (and, for the file, the profile), makes no call to SQS or S3, and exits with a non-zero status.
 - As for the client, the check does not prove that the credentials are valid.
 
+### No credentials at the manager's startup
+
+- As the worker: after its arguments were checked, and before its first call to AWS, the manager asks its one source of credentials for its credentials once, with the same shared code. If there are none, it prints an error that names the source (and, for the file, the profile), makes no call to AWS, and exits with status 1.
+
 ## Why
 
 - Modules: resolves the tension in the assignment between one "yourjar.jar" in the run command (assignment p. 3) and "Worker pom.xml" (assignment p. 7); the heavy OCR dependencies stay with the worker.
@@ -92,6 +100,10 @@ The run command uses one JAR (assignment p. 3), but the OCR dependencies belong 
 - A mistake in the setup is found in seconds, before the slowest step, loading the engines, with a message that names the source.
 - On EC2 the log of a worker is harder to reach than a terminal, so one clear line at startup is worth more there.
 
+### No credentials at the manager's startup
+
+- The same rule and the same code as the worker, for the same reasons.
+
 ## Options considered and rejected
 
 - One JAR for all roles: the manager and the local application would carry the OCR dependencies.
@@ -116,6 +128,10 @@ The run command uses one JAR (assignment p. 3), but the OCR dependencies belong 
 - Checking only the credentials file, as the client does: a local run without `credentials=profile` would fail only at the first receive, with the SDK's error.
 - No check: the first receive fails with the SDK's error.
 
+### No credentials at the manager's startup
+
+- No check: a setup mistake shows as an SDK error while the queues are created.
+
 ## Consequences
 
 - The credentials need to be updated every four hours.
@@ -134,3 +150,7 @@ The run command uses one JAR (assignment p. 3), but the OCR dependencies belong 
 
 - With `credentials=instance` on a computer that is not EC2, the check waits a few seconds for the instance metadata service before it fails.
 - The shared code that checks credentials handles both sources.
+
+### No credentials at the manager's startup
+
+- With `credentials=instance` on a computer that is not EC2, the check waits a few seconds before it fails, as for the worker.

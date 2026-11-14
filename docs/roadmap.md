@@ -96,11 +96,15 @@ Every change writes its requirements into these specs (`openspec/specs/<capabili
 ## 7. manager-core
 
 - Includes: receiving tasks only when the manager has free capacity; splitting a task into image tasks; collecting results by line number; building the summary file; sending the done message. Run locally.
-- Depends on decisions: 0001, 0003, 0005, 0006, 0007, 0017.
+- Depends on decisions: 0001, 0003, 0004, 0005, 0006, 0007, 0008, 0009, 0012, 0017, 0020, 0022, 0023.
 - Adds to capabilities: `manager`, `storage-layout` (writing the summary file).
 - Close first:
   - "Which threads, and what is the role of each one?" (Manager)
   - "Blank lines and a final line break in the input file" (manager-core), together with an input file with no links (0019).
+- Closed by 0022: "Which threads, and what is the role of each one?" (Manager): the input thread and the results thread only receive, and a pool keyed by the task ID does the work.
+- Closed by 0023: "Blank lines and a final line break in the input file", the question on summary lines that cannot be written as UTF-8 (manager-core), and 0019's input file with no links.
+- Implements the answers recorded in the `manager-core` proposal: 0022 (Q1, Q8, Q9, Q10, Q11, Q13), 0023 (Q2, Q3), 0001 ("The names of the worker queue and the results queue", Q4), 0004 ("How the manager gets the two values", Q5.1), 0009 ("No credentials at the manager's startup", Q5.2), 0006 ("The key of the summary file", Q12). Q7 is P1 of the proposal. Still open: Q1.1, Q6, Q9.4, Q14.
+- Adds to capabilities, in addition: `message-protocol` (the names of the manager's queues, the send time in the receive), `system-settings` (the manager's arguments), `local-application` (an input file with no links), `build-and-packaging` (the manager's tests use the test JAR of `common`).
 
 ## 8. local-integration
 

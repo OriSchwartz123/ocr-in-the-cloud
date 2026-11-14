@@ -19,8 +19,9 @@ Applies to every queue: long polling of 20 seconds on every receive (0007). A me
 
 ### Worker queue
 
+- Name: `dsp-ocr-worker-<manager ID>`, with the manager ID a UUID that the manager generates at startup (0001, "The names of the worker queue and the results queue").
 - How many: one per manager (0001).
-- Created by: the manager, when it starts up, before it launches workers (0001), through the shared method that sets the visibility timeout of 60 seconds; the name is set in `manager-core` (0001, "Creating the worker queue before the manager exists").
+- Created by: the manager, when it starts up, before it launches workers (0001), through the shared method that sets the visibility timeout of 60 seconds (0001, "Creating the worker queue before the manager exists").
 - Written by: the manager — image task messages (0005).
 - Read by: the workers of that manager (0001).
 - Messages deleted by: the worker, only after it has uploaded the text to S3 and sent the result; after it has sent an error result for a permanent error; or after it has sent the "failed after 3 attempts" error result when the receive count is greater than 3 (0007).
@@ -30,6 +31,7 @@ Applies to every queue: long polling of 20 seconds on every receive (0007). A me
 
 ### Results queue
 
+- Name: `dsp-ocr-results-<manager ID>` (0001, "The names of the worker queue and the results queue").
 - How many: one per manager (0001).
 - Created by: the manager, when it starts up, before it launches workers. Its queue URL is passed to the worker when the worker is launched (0001).
 - Written by: the workers of that manager — OCR result messages (0005).

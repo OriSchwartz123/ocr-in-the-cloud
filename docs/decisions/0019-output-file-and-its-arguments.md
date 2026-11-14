@@ -21,7 +21,7 @@
 
 - An empty `outputFileName` is rejected, with an error that names the argument.
 - An `outputFileName` that is the same file as `inputFileName` is rejected, with an error that names both. "The same file" is checked on the file system, not by comparing the two strings, so `in.txt` and `./in.txt` are the same file.
-- An input file with no links is not decided here. It is decided in `manager-core`, together with how the manager numbers blank lines (`docs/open-questions.md`).
+- An input file with no links is not decided here. It is decided in 0023 ("An input file with no links"), together with how the manager numbers blank lines.
 
 ### An output file name that is an existing folder
 
