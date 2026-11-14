@@ -143,7 +143,7 @@ When a text exists at the S3 location of a successful line but cannot be read, t
 
 ### Requirement: An unusable summary file stops the client
 
-When the summary file cannot be read, the local application SHALL stop with an error that names the line of the file and the reason, and SHALL NOT write the output file (0018). This covers a line that is invalid (see `storage-layout`), a line that is the JSON value `null`, a link or an error description that cannot be written as UTF-8 (an unpaired surrogate), and line numbers that repeat or decrease. It is found before any output is written. A summary file that does not exist is covered by the requirement "A summary file that does not exist stops the client".
+When the summary file cannot be read, the local application SHALL stop with an error that names the line of the file and the reason, and SHALL NOT write the output file (0018). This covers a line that is invalid (see `storage-layout`) and a line that is the JSON value `null`. It is found before any output is written. A summary file that does not exist is covered by the requirement "A summary file that does not exist stops the client".
 
 #### Scenario: An invalid line
 - **WHEN** line 2 of a summary file of three lines is not valid JSON
@@ -152,6 +152,14 @@ When the summary file cannot be read, the local application SHALL stop with an e
 #### Scenario: A line that is the JSON value null
 - **WHEN** line 2 of a summary file of three lines is `null`
 - **THEN** the error names line 2 of the summary file, and no output file and no temporary file exist afterwards
+
+#### Scenario: An empty line at the end
+- **WHEN** the summary file ends with a line break after its last line
+- **THEN** it is read as usual, and the empty line after the line break is not an error
+
+### Requirement: A summary line that cannot be written as UTF-8 stops the client
+
+When a link or an error description of the summary file cannot be written as UTF-8 (an unpaired surrogate), the local application SHALL stop with an error that names the line and says which field cannot be written, and SHALL NOT write the output file (0018). It is found before any output is written.
 
 #### Scenario: A link that cannot be written as UTF-8
 - **WHEN** the link on line 2 contains an unpaired surrogate, such as the JSON escape `\ud800`
@@ -165,13 +173,13 @@ When the summary file cannot be read, the local application SHALL stop with an e
 - **WHEN** a link or an error description contains a character written as a valid surrogate pair, such as `😀`
 - **THEN** the line is accepted
 
+### Requirement: The line numbers of the summary file must increase
+
+When the line numbers of the summary file repeat or decrease, the local application SHALL stop with an error that names both line numbers, and SHALL NOT write the output file (0018). It is found before any output is written.
+
 #### Scenario: Line numbers out of order
 - **WHEN** the summary file has the line numbers 1, 3 and 2, in this order
 - **THEN** the error names both line numbers, and no output file is written
-
-#### Scenario: An empty line at the end
-- **WHEN** the summary file ends with a line break after its last line
-- **THEN** it is read as usual, and the empty line after the line break is not an error
 
 ### Requirement: Every text in the HTML is escaped
 
