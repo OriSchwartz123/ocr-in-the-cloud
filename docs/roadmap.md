@@ -84,10 +84,13 @@ Every change writes its requirements into these specs (`openspec/specs/<capabili
 
 ## 6. worker-loop
 
-- Includes: the full worker loop against real SQS and S3, run locally.
-- Depends on decisions: 0001, 0007, 0008.
-- Adds to capabilities: `worker`.
+- Includes: the full worker loop against real SQS and S3, run locally: the arguments `credentials`, `queue.worker` and `queue.results`; the check of the credentials at startup; 2 processing threads with an OCR engine each; the scheduler that extends the visibility timeouts; the limit of 5 minutes per message; the worker's handling of failed calls to SQS and S3; uploading a text to `tasks/<task ID>/texts/<line number>.txt`; creating a worker queue in `common`; the tests left from `worker-ocr-local`. No call to EC2, and no measurement (moved to item 9, `worker-loop` proposal, P1).
+- Depends on decisions: 0001, 0005, 0006, 0007, 0009, 0011, 0012, 0013, 0020, 0021.
+- Adds to capabilities: `worker`, `system-settings` (the worker's arguments and its check of the credentials), `storage-layout` (the key of a text object), `message-protocol` (creating the worker queue), `build-and-packaging` (the worker's tests use the test JAR of `common`).
 - Close first: none.
+- Implements the answers recorded in the `worker-loop` proposal: 0011 ("The worker's queue URL arguments", Q1), 0001 ("Creating the worker queue before the manager exists", Q2), 0009 ("No credentials at the worker's startup", Q3), 0021 (Q4–Q9), 0006 ("The key of a text object", Q10). Q11 and Q12 are P1 and P2 of the proposal.
+- Closed by 0021: "Is one bytedeco `TessBaseAPI` instance safe to use from several threads?", "How many images in parallel?" (the instance type stays with item 9) and "A worker that is stuck and not dead." (Worker).
+- Closed by P2: "Add tests for conditions the worker code classifies but no test covers?" (worker-loop).
 
 ## 7. manager-core
 
@@ -108,10 +111,18 @@ Every change writes its requirements into these specs (`openspec/specs/<capabili
 ## 9. ec2-deployment
 
 - Includes: tags and heartbeat; launching managers and workers; the global instance cap and the per-manager worker cap; user-data; JARs in S3; our own machine image (AMI) with Java 17; shutdown from inside set to terminate.
-- Depends on decisions: 0002, 0003, 0009, 0010, 0014.
+- Includes the measurement moved from `worker-loop` (its proposal, P1), as a task of its own, on the chosen worker instance type:
+  - The time per image (download and OCR), and from it the final visibility timeout of the worker queue and its extension interval (0007).
+  - The memory of the worker process with its 2 OCR engines, against the memory of `nano` (0.5 GB) and `micro` (1 GB), and from it the number of processing threads (0021).
+  - The image size limits, 10 MB and 25 million pixels (0013).
+  - Each value that changes is recorded in its decision, with the measurement in `docs/experiments/`.
+- Depends on decisions: 0002, 0003, 0007, 0009, 0010, 0013, 0014, 0021.
 - Adds to capabilities: `instance-management`, `storage-layout` (the `jars` folder), `system-settings` (the launch arguments in user-data).
 - Close first:
   - "The source of `eng.traineddata` for the worker: in the machine image, or downloaded from S3 on every startup. And which version: `tessdata`, `tessdata_fast` or `tessdata_best` (on Windows `tessdata` was tested, on Linux the file from the Ubuntu package; the two gave different texts, `docs/experiments/ocr-comparison.md`)." (Worker)
+  - The CPU credit mode of t3 instances, together with choosing the worker's instance type (Worker).
+  - What user-data does after the worker process exits (0021).
+- Closes when its measurement is done: "The final visibility timeout value for the worker queue, after measurement..." (Parameters).
 
 ## 10. scaling-and-lifecycle
 

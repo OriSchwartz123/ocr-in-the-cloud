@@ -14,7 +14,7 @@ The experiment (`docs/experiments/ocr-comparison.md`) found two kinds of downloa
 - Image size limits, checked before OCR:
   - At most 10 MB. Checked from `Content-Length` before the body is read, and again while it is read, because `Content-Length` may be missing or wrong.
   - At most 25 million pixels (width × height), read from the header of the image file before the image is decoded.
-  - These values are a starting point. They will be measured again in the `worker-loop` change, together with the visibility timeout of the worker queue.
+  - These values are a starting point. They will be measured again in the `ec2-deployment` change, on the chosen instance type, together with the visibility timeout of the worker queue (moved from `worker-loop`, P1 of its proposal).
 - Permanent errors. The error description is the short text in parentheses:
   - The link is not a valid URI, has no host, or its scheme is not `http` or `https` ("invalid link").
   - The host name does not exist: a `ConnectException` (or any exception) whose cause chain contains `UnresolvedAddressException` or `UnknownHostException` ("host not found").
@@ -60,4 +60,4 @@ The experiment (`docs/experiments/ocr-comparison.md`) found two kinds of downloa
 - The classification is in one place in the worker's code, and every row in the lists above has a test.
 - A momentary DNS failure becomes an error in the output.
 - The size limits and the timeouts are constants in the code, not settings. Changing them requires a new build.
-- The `worker-loop` change measures the size limits again, and may change them.
+- The `ec2-deployment` change measures the size limits again, on the chosen instance type, and may change them.

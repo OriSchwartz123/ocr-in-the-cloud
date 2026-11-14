@@ -10,6 +10,10 @@ The system has four message flows: new task, image task, OCR result and done. Th
 
 - The decisions above fix which queues exist and who creates them, and that the cleanup script deletes orphaned response queues by name prefix. 0005 says that the name of the response queue is based on the UUID. The names themselves were not decided, and the tests against AWS need queues of their own that are never the system's real queues. Raised as Q2 in the `sqs-s3-plumbing` proposal.
 
+### Creating the worker queue before the manager exists
+
+- The decision above leaves the names of the worker queue and the results queue to the change that creates them, `manager-core`. The tests of `worker-loop` need both queues before there is a manager, and the visibility timeout of the worker queue, 60 seconds (0007), is set when the queue is created. Raised as Q2 in the `worker-loop` proposal.
+
 ## Decision
 
 - One input queue, shared by all managers. A manager receives a task only when it has free capacity. While working on a task, it keeps the task's message invisible and extends its visibility timeout with a heartbeat, and deletes it only after it has sent the done message to the client.
@@ -28,6 +32,12 @@ The system has four message flows: new task, image task, OCR result and done. Th
 - One class in the shared module builds every name from a prefix it is given. The product gives `dsp-ocr`. The tests against AWS give `dsp-ocr-test-<run ID>`, with a run ID that is new in every run.
 - The names of the worker queue and the results queue are set by the change that creates them, with the same prefix.
 
+### Creating the worker queue before the manager exists
+
+- The shared module has a method that creates a worker queue with a visibility timeout of 60 seconds, and a method that creates a queue with the default visibility timeout, used for the results queue. Both take the full name from their caller.
+- `worker-loop` adds both methods, and its tests give names with the run's prefix. `manager-core` decides the product's names and calls the same methods.
+- The worker never builds a queue name: it gets the URLs of both queues as arguments (0011, "The worker's queue URL arguments").
+
 ## Why
 
 - Principle: a shared queue fits when every consumer can handle every message. In the input queue this holds — every manager can handle every task. In the response queue it does not hold — each response has one client.
@@ -40,6 +50,11 @@ The system has four message flows: new task, image task, OCR result and done. Th
 - A constant in the code: no new setting, so the six settings and the user-data arguments do not change, and the cleanup script's prefix is a constant.
 - One class with the prefix as a parameter: the tests use exactly the code of the product, and never touch the real shared input queue, which real managers read.
 - The lengths fit the SQS limit of 80 characters: a response queue is 53 characters, and a response queue of a test is 67.
+
+### Creating the worker queue before the manager exists
+
+- The 60 seconds of 0007 are in the product's code, and are tested against AWS before the manager exists.
+- Nothing about the names is decided before the change that owns them.
 
 ## Options considered and rejected
 
@@ -58,6 +73,11 @@ The system has four message flows: new task, image task, OCR result and done. Th
 - A seventh setting for the prefix: changes the list of settings and every place that counts six, and adds one more value that every component must agree on.
 - A prefix derived from the bucket name: ties two unrelated things together, and the naming rules differ (a bucket name may contain `.`, a queue name may not).
 
+### Creating the worker queue before the manager exists
+
+- Deciding the names now, for example `dsp-ocr-worker-<manager ID>` and `dsp-ocr-results-<manager ID>`: needs a manager ID, which is not defined yet.
+- Creating the queues in the tests with direct SDK calls: the 60 seconds would be in test code only, until `manager-core`.
+
 ## Consequences
 
 - A task may reach two managers because of at-least-once delivery. After the first done message, the client deletes its response queue, so a second done message never reaches it: either it is deleted together with the queue, or sending it fails because the queue no longer exists. A manager whose done message fails for this reason ignores the error and does not crash.
@@ -68,3 +88,7 @@ The system has four message flows: new task, image task, OCR result and done. Th
 
 - Two separate deployments in one account and region would share their queues. The assignment has no such case.
 - The cleanup script deletes by the prefix `dsp-ocr-`, which also catches what a test run left.
+
+### Creating the worker queue before the manager exists
+
+- The two methods have no caller in the product until `manager-core`.

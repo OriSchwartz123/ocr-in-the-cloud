@@ -104,21 +104,23 @@ Does not:
 
 Startup:
 1. User-data downloads the worker JAR from S3. (0009)
-2. Gets the queue URLs of its manager's worker queue and results queue, which it receives when it is launched. It belongs to that one manager. Why: this way no message needs a return queue URL. (0001)
-3. Reads its other arguments: the six shared settings and `ocr.tessdata=<folder>`, the folder of `eng.traineddata`, which only the worker knows (a Linux path in the cloud, a Windows path is allowed locally). Checks that the file is there and initializes the OCR engine once; if either fails, prints an error and exits with a non-zero status. Why: a broken installation is found once at startup, not as an error on every image. (0010, 0014)
+2. Gets the queue URLs of its manager's worker queue and results queue as the arguments `queue.worker` and `queue.results`, which it receives when it is launched. It belongs to that one manager. Why: this way no message needs a return queue URL. (0001, 0011)
+3. Reads its other arguments: the six shared settings; `ocr.tessdata=<folder>`, the folder of `eng.traineddata`, which only the worker knows (a Linux path in the cloud, a Windows path is allowed locally); and `credentials`, the one source of its credentials, the instance profile by default or the credentials file for a local run. Checks that the file is there, then asks its source for credentials once, then initializes its 2 OCR engines; if any of these fails, prints an error and exits with a non-zero status. Why: a broken installation or setup is found once at startup, not as an error on every image. (0009, 0010, 0014, 0021)
+4. Starts 2 identical processing threads, each with its own OCR engine and its own main loop below, and one scheduler thread that extends the visibility timeouts. Why: a slow download stalls only its own thread. (0021)
 
 Main loop:
 1. Receives an image task from its manager's worker queue, with long polling of 20 seconds, and requests the receive count. (0001, 0007)
 2. If the receive count is greater than 3, sends a "failed after 3 attempts" error result without processing, deletes the message, and continues to the next message. Why: an image that crashes the process would otherwise kill workers one after another, and the task would never finish. (0007)
 3. Checks the image size before OCR. (0007)
-4. Extends the visibility timeout every 20 seconds while it processes the message. Why: a short base time detects a dead worker quickly, and the extension keeps long OCR work from being released by mistake. (0007)
+4. Extends the visibility timeout every 20 seconds while it processes the message, through the shared scheduler thread, for at most 5 minutes. Why: a short base time detects a dead worker quickly, and the extension keeps long OCR work from being released by mistake; the limit makes a hung image return to the queue, so that the task still finishes. (0007, 0021)
 5. Runs OCR, catching out-of-memory errors as well as exceptions. (0007)
 6. On a permanent error (the list is in 0013; for example, a link that does not exist or a file that is not an image), sends an error result with a short description, deletes the message, and continues to the next message. Why delete: an error result without deleting would let a later successful retry arrive after the manager has already recorded the line and sent the summary file. (0007)
 7. On a transient error (the list is in 0013; for example, a timeout or a server error), or an exception that is on neither list, does not send a result and does not delete the message; releases it immediately by setting its visibility timeout to 0, and continues to the next message. After 3 receives, step 2 sends the final error result. Why: a transient failure gets another chance instead of becoming an error in the output. (0007)
-8. Uploads the extracted text to `tasks/<task ID>/texts/`, one file per line. (0006)
+8. Uploads the extracted text to `tasks/<task ID>/texts/<line number>.txt`, as UTF-8. (0006)
 9. Sends an OCR result with the S3 location of the text to its manager's results queue. (0005, 0006)
 10. Only then deletes the image task message. Why: a crash between sending and deleting creates only a duplicate result, which is harmless; deleting first and then crashing loses the result. (0007)
 11. In parallel with the steps above, watches its manager's heartbeat. (0002, 0008)
+12. A call to SQS or S3 that fails after the SDK's retries: if it may succeed later, logs it and goes on (after a failed receive, waits 20 seconds; after a failed upload or send, releases the message); an error of a receipt handle is an expected race and is only logged. A missing queue, expired credentials or a permanent access failure stop the worker with status 1. (0021)
 
 Shutdown:
 1. If it discovers that its manager's heartbeat is dead, deletes that manager's worker queue and results queue, and nothing in S3. An error on deleting a queue that has already been deleted is ignored. Why nothing in S3: another manager reprocesses the task with the same task ID and in the same folder, and the texts are overwritten by line number; deleting would race with the new manager and could delete the input file or texts it has already written. (0008)

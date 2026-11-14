@@ -20,13 +20,13 @@ Applies to every queue: long polling of 20 seconds on every receive (0007). A me
 ### Worker queue
 
 - How many: one per manager (0001).
-- Created by: the manager, when it starts up, before it launches workers (0001).
+- Created by: the manager, when it starts up, before it launches workers (0001), through the shared method that sets the visibility timeout of 60 seconds; the name is set in `manager-core` (0001, "Creating the worker queue before the manager exists").
 - Written by: the manager — image task messages (0005).
 - Read by: the workers of that manager (0001).
 - Messages deleted by: the worker, only after it has uploaded the text to S3 and sent the result; after it has sent an error result for a permanent error; or after it has sent the "failed after 3 attempts" error result when the receive count is greater than 3 (0007).
 - Messages released by: the worker, on a transient error — it does not send a result and does not delete the message, and sets its visibility timeout to 0 so that it returns to the queue immediately (0007).
 - Queue deleted by: the manager when it shuts down; a worker that discovers its manager is dead; or the cleanup script (0001, 0008).
-- Visibility timeout: 60 seconds; the worker extends it every 20 seconds during processing. The final value will be set after measuring the OCR time per image (0007).
+- Visibility timeout: 60 seconds; the worker extends it every 20 seconds during processing, for at most 5 minutes per message (0007, 0021). An extension that fails because the message was already deleted or released, or because its receipt handle is not valid, is logged and ignored (0021). The final value will be set after measuring the OCR time per image in `ec2-deployment` (0007).
 
 ### Results queue
 

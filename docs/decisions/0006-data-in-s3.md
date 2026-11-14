@@ -10,6 +10,10 @@ According to the assignment, the texts are uploaded to S3 (assignment p. 1), the
 
 - The decision above puts the input file in the folder `tasks/<task ID>/`, without naming its object. The client chooses the key, and puts it in the new task message. Raised as Q9 in the `sqs-s3-plumbing` proposal.
 
+### The key of a text object
+
+- The decision above puts the texts in `tasks/<task ID>/texts/`, one file per line, and leaves the key to `worker-loop`. The client decodes a text as strict UTF-8 (0018). Raised as Q10 in the `worker-loop` proposal.
+
 ## Decision
 
 - The text extracted from each image is always uploaded to S3, and the message contains only its S3 location.
@@ -27,6 +31,12 @@ According to the assignment, the texts are uploaded to S3 (assignment p. 1), the
 
 - The client uploads the input file, unchanged, to `tasks/<task ID>/input.txt`, whatever the file is named on the computer.
 - The keys of the summary file and of the texts are set by the changes that write them (`manager-core` and `worker-loop`). The client does not need them: the done message gives the location of the summary file, the summary file gives the locations of the texts, and the client deletes its folder by the prefix `tasks/<task ID>/`.
+
+### The key of a text object
+
+- The worker uploads the text of a line to `tasks/<task ID>/texts/<line number>.txt`, with the line number in decimal and no leading zeros, for example `tasks/<task ID>/texts/7.txt`.
+- The body is the text as UTF-8 bytes, with the content type `text/plain; charset=utf-8`.
+- A second result for the same line overwrites the same key (0008).
 
 ## Why
 
@@ -46,6 +56,11 @@ According to the assignment, the texts are uploaded to S3 (assignment p. 1), the
 - A fixed name is simple, and the manager does not depend on the user's file name.
 - No character of a file name ends up in a key, and no file name can collide with `texts` or with the summary file.
 
+### The key of a text object
+
+- The line number identifies an image within a task (0005), so the key needs nothing else, and a repeated attempt overwrites its own object.
+- `.txt` and the content type make the object readable in the console. UTF-8 is what the client decodes (0018).
+
 ## Options considered and rejected
 
 - Text inside the message, with truncation: loses information.
@@ -64,6 +79,11 @@ According to the assignment, the texts are uploaded to S3 (assignment p. 1), the
 
 - The original file name, `tasks/<task ID>/<file name>`: easy to recognize in the console, but every character a file name can have ends up in a key, and a file named like the `texts` folder or the summary file would collide.
 
+### The key of a text object
+
+- No extension, `tasks/<task ID>/texts/7`: works the same, but the console does not show it as text.
+- Leading zeros, `tasks/<task ID>/texts/00007.txt`, so that a listing is in line order: a fixed width limits the number of lines, and nothing lists the folder in order; the summary file gives the locations.
+
 ## Consequences
 
 - A write to S3 per image, and a read from S3 per image at the client. At our scale the cost is negligible.
@@ -71,3 +91,7 @@ According to the assignment, the texts are uploaded to S3 (assignment p. 1), the
 ### The key of the input file
 
 - The original file name is not seen in S3. The client's log has it.
+
+### The key of a text object
+
+- The manager copies the location from the OCR result into the summary file; it never builds the key itself.

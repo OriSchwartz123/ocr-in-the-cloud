@@ -15,6 +15,10 @@ The run command uses one JAR (assignment p. 3), but the OCR dependencies belong 
 
 - The decision above says that a component whose source has no credentials fails at once with a clear message that names the source. The SDK reports missing credentials only at the first call, with its own message, and 0020 would then try to send `terminate`, which fails in the same way. Raised as Q2 in the `client-aws-wiring` proposal.
 
+### No credentials at the worker's startup
+
+- "No credentials at the client's startup" left to the worker's own change whether it checks the same way. A check of the credentials file alone would not catch a local run that forgot `credentials=profile`, or an instance launched without `LabInstanceProfile`. Raised as Q3 in the `worker-loop` proposal.
+
 ## Decision
 
 - A multi-module Maven project: `common`, `local-app`, `manager`, `worker`. Each module produces its own JAR. The JAR of `local-app` is `yourjar.jar` from the run command. The OCR dependencies are only in the `pom.xml` of `worker`.
@@ -47,6 +51,12 @@ The run command uses one JAR (assignment p. 3), but the OCR dependencies belong 
 - If there are none (no credentials file, or no such profile in it), the client prints that no credentials were found in the credentials file, names the profile, says that they are copied from AWS Details, and exits with status 1. It makes no call to AWS, so it creates nothing, and it does not try to send `terminate`.
 - The check does not prove that the credentials are valid: credentials that have expired pass it, and are found at the first call (0020).
 
+### No credentials at the worker's startup
+
+- After its arguments and `eng.traineddata` were checked, and before its OCR engines are initialized, the worker asks its one source of credentials for its credentials once, whichever source it is: the credentials file with `credentials=profile`, or the instance profile with `credentials=instance` or no argument.
+- If there are none, it prints an error that names the source (and, for the file, the profile), makes no call to SQS or S3, and exits with a non-zero status.
+- As for the client, the check does not prove that the credentials are valid.
+
 ## Why
 
 - Modules: resolves the tension in the assignment between one "yourjar.jar" in the run command (assignment p. 3) and "Worker pom.xml" (assignment p. 7); the heavy OCR dependencies stay with the worker.
@@ -77,6 +87,11 @@ The run command uses one JAR (assignment p. 3), but the OCR dependencies belong 
 - No call can succeed without credentials, so trying to send `terminate` would only add a second error message.
 - The check is part of preparing the AWS clients, so the rule of 0020 that sends `terminate` after any failure, which applies "once the client has its AWS clients", does not apply yet.
 
+### No credentials at the worker's startup
+
+- A mistake in the setup is found in seconds, before the slowest step, loading the engines, with a message that names the source.
+- On EC2 the log of a worker is harder to reach than a terminal, so one clear line at startup is worth more there.
+
 ## Options considered and rejected
 
 - One JAR for all roles: the manager and the local application would carry the OCR dependencies.
@@ -96,6 +111,11 @@ The run command uses one JAR (assignment p. 3), but the OCR dependencies belong 
 - No check of our own: the first step fails with the SDK's error, and the client then tries to send `terminate`, which fails with the same error.
 - Recognizing the SDK's exception by its message, at any step: matching the text of an error was rejected for expired credentials (`sqs-s3-plumbing`, design D7).
 
+### No credentials at the worker's startup
+
+- Checking only the credentials file, as the client does: a local run without `credentials=profile` would fail only at the first receive, with the SDK's error.
+- No check: the first receive fails with the SDK's error.
+
 ## Consequences
 
 - The credentials need to be updated every four hours.
@@ -109,3 +129,8 @@ The run command uses one JAR (assignment p. 3), but the OCR dependencies belong 
 ### No credentials at the client's startup
 
 - One more call in the code that creates the AWS clients. Whether the manager and the worker check the same way is decided in their own changes.
+
+### No credentials at the worker's startup
+
+- With `credentials=instance` on a computer that is not EC2, the check waits a few seconds for the instance metadata service before it fails.
+- The shared code that checks credentials handles both sources.
