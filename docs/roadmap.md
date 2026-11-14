@@ -63,7 +63,7 @@ Every change writes its requirements into these specs (`openspec/specs/<capabili
 
 ## 5. client-aws-wiring
 
-- Includes: the client's run against SQS and S3, without EC2: generating the task ID; creating the bucket and the shared input queue if they do not exist; uploading the input file; creating the response queue; creating and sending the new task message (`local-app-local` proposal, P2); waiting for the done message; building the HTML from S3; deleting the done message, the response queue and the task folder; and sending `terminate`. Moved out of item 4 by the `sqs-s3-plumbing` proposal, P1.
+- Includes: the client's run against SQS and S3, without EC2: generating the task ID; creating the bucket and the shared input queue if they do not exist; uploading the input file; creating the response queue; creating and sending the new task message (`local-app-local` proposal, P2); waiting for the done message; building the HTML from S3; deleting the done message, the response queue and the task folder; and sending the `terminate` message. Only the message: tagging the managers as "marked for shutdown" is EC2, and is listed in item 10 (0008; which change does it is open, `docs/open-questions.md`, Roadmap). Moved out of item 4 by the `sqs-s3-plumbing` proposal, P1.
 - Carried over from `local-app-local` (archived; its design.md has the section "Errors leaving `HtmlOutput.build`"):
   - An S3 implementation of `TextReader` that maps "no such key" to an empty `Optional`, decodes with a reporting UTF-8 decoder and not `new String(bytes, UTF_8)`, and has its own test with invalid bytes (0018).
   - Calling `HtmlOutput.build` from `LocalApplication.run` after the done message and before it is deleted (0007); printing `SummaryException` and other errors and returning a non-zero status.
@@ -80,6 +80,7 @@ Every change writes its requirements into these specs (`openspec/specs/<capabili
   - "What happens when the local application's credentials expire in the middle of a run." (Infrastructure)
   - "A client that crashed midway — can it resume?" (Local application): no; added to `docs/improvements.md`.
 - Implements the answers recorded in the `sqs-s3-plumbing` proposal: 0006 ("The key of the input file", Q9), 0012 ("A done message of another task", Q8), 0020 ("Expired credentials while the texts are read", Q5; "`terminate` after any failure", Q6; "A response queue that no longer exists", Q7; "A summary file that does not exist", Q10).
+- Implements the answers recorded in the `client-aws-wiring` proposal: 0005 ("The client ID", Q1), 0009 ("No credentials at the client's startup", Q2), 0020 ("A summary file that is not valid UTF-8", Q3; "`terminate` when the URL of the shared input queue is not known", Q6).
 
 ## 6. worker-loop
 
@@ -114,7 +115,7 @@ Every change writes its requirements into these specs (`openspec/specs/<capabili
 
 ## 10. scaling-and-lifecycle
 
-- Includes: scale-down with hysteresis; manager shutdown with no clients; `terminate` via tags and message; recovery from a manager crash; a worker that terminates itself; the client's safety net.
+- Includes: scale-down with hysteresis; manager shutdown with no clients; `terminate` via tags: the client tags every manager instance as "marked for shutdown", and the manager reacts to the tag and to the `terminate` message (0008); the client already sends the message from item 5 (`client-aws-wiring`); recovery from a manager crash; a worker that terminates itself; the client's safety net.
 - Depends on decisions: 0003, 0008.
 - Adds to capabilities: `instance-management` (scale-down), `lifecycle-and-cleanup`.
 - Close first:

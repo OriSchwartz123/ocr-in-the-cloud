@@ -113,6 +113,6 @@ Applies to every message: the message body is JSON, with a field that states the
 - Wire name (the `type` value): `terminate`.
 - Fields:
   - type (`type`)
-  - client ID (`clientId`)
+  - client ID (`clientId`): the client's task ID (0005, "The client ID").
 - Handling: a manager that receives a `terminate` message that was sent before its instance was launched deletes the message and ignores it. The comparison is between the send time of the message in SQS and the launch time of the instance in EC2, both by the AWS clock. A `terminate` message that was sent after the launch starts the manager's shutdown, and the manager deletes it after it has started the shutdown (0008).
 - Kept only because the assignment defines that the client sends a termination message to the manager (assignment p. 2); the "marked for shutdown" tag alone already reaches every manager (0008).

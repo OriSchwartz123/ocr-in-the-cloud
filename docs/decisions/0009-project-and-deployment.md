@@ -11,6 +11,10 @@ The run command uses one JAR (assignment p. 3), but the OCR dependencies belong 
 - The decision above names the credentials file for the local application and `LabInstanceProfile` for the instances, and says that the SDK reads the file "automatically". The SDK's default chain also reads environment variables and Java system properties, before the file, and the instance profile after it. Raised as Q3 in the `sqs-s3-plumbing` proposal.
 - With only the instance profile, the manager and the worker could not run on a local computer against the real SQS and S3, while the assignment recommends running every component locally before the cloud (assignment p. 5), and the roadmap does so in `worker-loop` and `manager-core`. Raised as an open question after Q3.
 
+### No credentials at the client's startup
+
+- The decision above says that a component whose source has no credentials fails at once with a clear message that names the source. The SDK reports missing credentials only at the first call, with its own message, and 0020 would then try to send `terminate`, which fails in the same way. Raised as Q2 in the `client-aws-wiring` proposal.
+
 ## Decision
 
 - A multi-module Maven project: `common`, `local-app`, `manager`, `worker`. Each module produces its own JAR. The JAR of `local-app` is `yourjar.jar` from the run command. The OCR dependencies are only in the `pom.xml` of `worker`.
@@ -37,6 +41,12 @@ The run command uses one JAR (assignment p. 3), but the OCR dependencies belong 
 - When the chosen source of a component has no credentials, the component fails at once with a clear message that names the source, and no other source is tried.
 - The tests against AWS run on the developer's computer, so they use the source of the local application.
 
+### No credentials at the client's startup
+
+- After its arguments and settings were checked, and before its first call to AWS, the client asks its credentials provider (the credentials file, with the profile `default` or the one named by `AWS_PROFILE`) for its credentials once.
+- If there are none (no credentials file, or no such profile in it), the client prints that no credentials were found in the credentials file, names the profile, says that they are copied from AWS Details, and exits with status 1. It makes no call to AWS, so it creates nothing, and it does not try to send `terminate`.
+- The check does not prove that the credentials are valid: credentials that have expired pass it, and are found at the first call (0020).
+
 ## Why
 
 - Modules: resolves the tension in the assignment between one "yourjar.jar" in the run command (assignment p. 3) and "Worker pom.xml" (assignment p. 7); the heavy OCR dependencies stay with the worker.
@@ -61,6 +71,12 @@ The run command uses one JAR (assignment p. 3), but the OCR dependencies belong 
 - The `credentials` argument: a local computer has no `LabInstanceProfile`, and the assignment recommends running every component locally before the cloud (assignment p. 5). Choosing the source explicitly keeps the principle above: a mistake in the setup is found at once, and is not loaded silently from another source.
 - `instance` as the default, not passed by user-data: the cloud needs nothing extra, and nothing in user-data can select the file by mistake.
 
+### No credentials at the client's startup
+
+- The message names the source and says what to do, as the decision above requires, and it comes before anything is created.
+- No call can succeed without credentials, so trying to send `terminate` would only add a second error message.
+- The check is part of preparing the AWS clients, so the rule of 0020 that sends `terminate` after any failure, which applies "once the client has its AWS clients", does not apply yet.
+
 ## Options considered and rejected
 
 - One JAR for all roles: the manager and the local application would carry the OCR dependencies.
@@ -75,6 +91,11 @@ The run command uses one JAR (assignment p. 3), but the OCR dependencies belong 
 - A chain of exactly the two sources, the file and then the instance profile, for every component: one piece of code works on a computer and on EC2, but a component that finds the wrong source uses it silently.
 - Testing the manager and the worker locally only with fakes, and against AWS only on EC2: a fake does not behave exactly like the real SQS and S3, so a real problem would be found only on EC2, where every attempt is slower and costs money.
 
+### No credentials at the client's startup
+
+- No check of our own: the first step fails with the SDK's error, and the client then tries to send `terminate`, which fails with the same error.
+- Recognizing the SDK's exception by its message, at any step: matching the text of an error was rejected for expired credentials (`sqs-s3-plumbing`, design D7).
+
 ## Consequences
 
 - The credentials need to be updated every four hours.
@@ -84,3 +105,7 @@ The run command uses one JAR (assignment p. 3), but the OCR dependencies belong 
 - The code that creates the AWS clients takes the component's source as a parameter.
 - The manager and the worker have one more startup argument, `credentials`, beside the settings (0011). Like the worker's `ocr.tessdata` (0014), it is not one of the shared settings and not a key of `config/app.properties`. It is added to their argument parsing in `worker-loop` and `manager-core`, together with the requirement of the `system-settings` spec that every other argument is loaded as a setting.
 - The user-data command line does not change (0011).
+
+### No credentials at the client's startup
+
+- One more call in the code that creates the AWS clients. Whether the manager and the worker check the same way is decided in their own changes.

@@ -13,6 +13,10 @@ Questions that are still open. A change in OpenSpec states which item here it cl
 - How quickly a tag update becomes visible to everyone.
 - The error code that SQS and S3 return for expired credentials (expected: `ExpiredToken`), so that the client can recognize it (0020). Moved from `sqs-s3-plumbing` (task 8.3) to `client-aws-wiring` (`docs/roadmap.md`, item 5): the check could not be done, because the credentials of the profile `expired-check` were still valid.
 
+## Roadmap
+
+- Which change tags the managers as "marked for shutdown" after `terminate`: 0020's Consequences ("`terminate` after any failure") name `ec2-deployment` (item 9 of `docs/roadmap.md`), and the roadmap lists "`terminate` via tags" in `scaling-and-lifecycle` (item 10). Raised in `client-aws-wiring`, which sends only the message.
+
 ## Manager
 
 - Which threads, and what is the role of each one?

@@ -27,6 +27,14 @@
 
 - 0018 lists a summary file that does not exist among the summary files that cannot be used. "When building the HTML fails" gives a broken summary file and a file that could not be read different messages, and a missing summary file fits both. Raised as Q10 in the `sqs-s3-plumbing` proposal.
 
+### A summary file that is not valid UTF-8
+
+- 0018 decodes every text as strict UTF-8, and lists the summary files that cannot be used. Invalid bytes in the summary file are not listed. A strict decoder throws an `IOException`, which "When building the HTML fails" gives the message of a file that could not be read. Raised as Q3 in the `client-aws-wiring` proposal.
+
+### `terminate` when the URL of the shared input queue is not known
+
+- "`terminate` after any failure" sends `terminate` at the end whatever failed, a step at startup included. The client gets the URL of the shared input queue when it creates the queue at startup, after the bucket. If the run failed before that, it has no URL to send to. Raised as Q6 in the `client-aws-wiring` proposal.
+
 ## Decision
 
 ### Resuming after a crash
@@ -82,6 +90,17 @@
 - A summary file that is not at the location in the done message gets the message of a broken summary file, not that of a file that could not be read. The message names the bucket and the key, and says that the file does not exist.
 - A summary file that exists but cannot be read, after the SDK's retries, keeps the message of a file that could not be read.
 
+### A summary file that is not valid UTF-8
+
+- The summary file is decoded as strict UTF-8: invalid bytes are reported, and never replaced.
+- A summary file with invalid bytes gets the message of a broken summary file. The message names the bucket and the key and says that the file is not valid UTF-8, with no line of the file.
+
+### `terminate` when the URL of the shared input queue is not known
+
+- If `terminate` was given and the client does not have the URL of the shared input queue at the end of its run, it looks the URL up by the queue's name (`GetQueueUrl`). It does not create the queue.
+- If the queue does not exist, the client does not send `terminate`. It logs that `terminate` was not sent and why: the shared input queue does not exist. The exit status stays 1.
+- If looking the URL up fails for another reason, it is a failure to send `terminate`, as in "`terminate` after any failure". Expired credentials still stop everything, as there.
+
 ## Why
 
 ### Resuming after a crash
@@ -133,6 +152,17 @@
 
 - The manager sent a done message, which says that the summary file is there. A missing summary file is therefore a bug in the manager, as 0018 classes it.
 
+### A summary file that is not valid UTF-8
+
+- The same reason as in "A summary file that does not exist": our manager writes the summary file, so invalid bytes are a bug in the manager. The message of a file that could not be read would point to the network or the disk.
+- No line number: finding it would need the summary reader to decode each line itself, which is more code for a case that only a bug produces.
+
+### `terminate` when the URL of the shared input queue is not known
+
+- If the shared input queue does not exist, no manager is listening to it, so the message has no receiver.
+- The tag of 0008 is what reaches every manager; the message is kept only because the assignment defines it (0008).
+- A shutdown action does not create infrastructure.
+
 ## Options considered and rejected
 
 ### Resuming after a crash
@@ -183,6 +213,17 @@
 
 - The message of a file that could not be read: it points to the network or the disk, not to the manager.
 
+### A summary file that is not valid UTF-8
+
+- The message of a file that could not be read: no code beyond the strict decoder, but it points away from the manager.
+- The message of a broken summary file with the line number: more code in the summary reader.
+- Replacing invalid bytes with `�`: hides the damage, as rejected for texts in 0018.
+
+### `terminate` when the URL of the shared input queue is not known
+
+- Creating the queue again, as at startup, only to get its URL: the call is idempotent and the message is always sent, but a shutdown action would create a queue that no manager reads, and the message would wait in it until the cleanup script.
+- Not trying at all when the URL is not known: the fewest calls, but `terminate` would not be sent even when the queue exists.
+
 ## Consequences
 
 - The retry strategy of every client is a line in its creation code, and the README can state its value: standard, three attempts. The policy that a client really uses is checked in the first run against SDK 2.57.0 (the roadmap, `sqs-s3-plumbing`).
@@ -209,4 +250,12 @@
 
 ### A summary file that does not exist
 
-- It is the only message of a broken summary file that names no line of the file.
+- It is one of the two messages of a broken summary file that name no line of the file; the other is in "A summary file that is not valid UTF-8".
+
+### A summary file that is not valid UTF-8
+
+- A second message of a broken summary file that names no line of the file, beside "A summary file that does not exist".
+
+### `terminate` when the URL of the shared input queue is not known
+
+- One more SQS call in the shared code: looking a queue URL up by its name, with its own local test and a check against AWS of what it throws for a queue that does not exist (`client-aws-wiring`).
