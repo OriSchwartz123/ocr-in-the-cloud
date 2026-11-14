@@ -101,8 +101,10 @@ class ManagerAwsTest {
             }
         };
         return new Manager.Environment(production.credentialsCheck(), production.sqsFactory(), production.s3Factory(),
-                run.names(), () -> managerId, LaunchTime.startOfTheProcess(), production.sleeper(), keeping,
-                production.extendInterval(), production.visibilityTimeoutSeconds(), production.retryDelay());
+                production.ec2Factory(), production.metadata(), run.names(), () -> managerId, LaunchTime.startOfTheProcess(),
+                production.clock(), production.sleeper(), keeping, production.extendInterval(),
+                production.visibilityTimeoutSeconds(), production.retryDelay(), production.heartbeatInterval(),
+                production.scalingInterval());
     }
 
     private void startManager(int managerClientsN) {
@@ -111,6 +113,8 @@ class ManagerAwsTest {
         args.add("manager.clients.n=" + managerClientsN);
         args.add("worker.files.n=5");
         args.add("credentials=profile");
+        // This test runs the manager on the student's computer: no tags, no heartbeat, no scaling, no call to EC2 (0022).
+        args.add("environment=local");
         Manager.Environment environment = environment();
         managerThread = new Thread(() -> status.set(Manager.run(args.toArray(new String[0]), System.err, environment)), "manager-main");
         managerThread.setDaemon(true);

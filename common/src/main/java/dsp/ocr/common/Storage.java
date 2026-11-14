@@ -18,6 +18,7 @@ import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectsResponse;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadBucketRequest;
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
@@ -72,6 +73,20 @@ public final class Storage {
         s3.putObject(PutObjectRequest.builder().bucket(location.bucket()).key(location.key())
                         .contentType("text/plain; charset=utf-8").build(),
                 RequestBody.fromBytes(text.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    /** The size and the ETag of an object. For an object uploaded in one part the ETag is the MD5 of its content. */
+    public record ObjectInfo(long size, String etag) {
+    }
+
+    /** The size and the ETag of the object, without its content, or empty if the key does not exist (0009, "Uploading the JARs"). */
+    public Optional<ObjectInfo> head(S3Location location) {
+        try {
+            var response = s3.headObject(HeadObjectRequest.builder().bucket(location.bucket()).key(location.key()).build());
+            return Optional.of(new ObjectInfo(response.contentLength(), response.eTag().replace("\"", "")));
+        } catch (NoSuchKeyException e) {
+            return Optional.empty();
+        }
     }
 
     /** The object as a stream, or empty if the key does not exist. The caller closes the stream. */

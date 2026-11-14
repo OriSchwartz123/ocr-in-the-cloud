@@ -2,11 +2,14 @@ package dsp.ocr.localapp;
 
 import dsp.ocr.common.AwsErrors;
 import dsp.ocr.common.Done;
+import dsp.ocr.common.Instances;
+import dsp.ocr.common.Launcher;
 import dsp.ocr.common.MessageCodec;
 import dsp.ocr.common.NewTask;
 import dsp.ocr.common.Received;
 import dsp.ocr.common.S3Location;
 import dsp.ocr.common.Terminate;
+import dsp.ocr.common.UserData;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.PrintStream;
@@ -17,7 +20,9 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -36,6 +41,7 @@ final class TaskRun {
 
     private final LocalAppArguments args;
     private final ClientAws aws;
+    private final ClientEc2 ec2;
     private final UUID taskId;
     private final Sleeper sleeper;
     private final PrintStream err;
@@ -47,9 +53,10 @@ final class TaskRun {
     private String responseQueueUrl;
     private boolean outputWritten;
 
-    TaskRun(LocalAppArguments args, ClientAws aws, UUID taskId, Sleeper sleeper, PrintStream err, RunLog log) {
+    TaskRun(LocalAppArguments args, ClientAws aws, ClientEc2 ec2, UUID taskId, Sleeper sleeper, PrintStream err, RunLog log) {
         this.args = args;
         this.aws = aws;
+        this.ec2 = ec2;
         this.taskId = taskId;
         this.sleeper = sleeper;
         this.err = err;
@@ -103,7 +110,7 @@ final class TaskRun {
         responseQueueUrl = step("creating the response queue",
                 () -> aws.queues().createResponseQueue(aws.names(), taskId));
         leftovers.add("the response queue " + aws.names().response(taskId));
-        // ec2-deployment adds here: checking for an available manager, counting instances, launching a manager.
+        ensureManager();
         step("sending the new task", () -> aws.queues().send(inputQueueUrl,
                 new NewTask(taskId, inputFile, responseQueueUrl, args.workerFilesN(), args.managerClientsN())));
         log.info().accept("task " + taskId + ": new task sent");
@@ -130,10 +137,56 @@ final class TaskRun {
     private void cleanUp(Received done) {
         step("deleting the done message", () -> aws.queues().delete(responseQueueUrl, done.receiptHandle()));
         leftovers.remove("the done message in the response queue");
+        deleteResponseQueueAndFolder();
+    }
+
+    /** The end of a run that sent no new task: nothing will ever read the folder or answer to the queue (0020). */
+    private void deleteResponseQueueAndFolder() {
         step("deleting the response queue", () -> aws.queues().deleteQueue(responseQueueUrl));
         leftovers.remove("the response queue " + aws.names().response(taskId));
         step("deleting the task folder", () -> aws.storage().deleteFolder(aws.bucket(), taskFolder));
         leftovers.remove("the task folder " + taskFolder + " in bucket " + aws.bucket());
+    }
+
+    // ---- the manager: an available one, or a new one (ec2-deployment, design D4; 0002, 0003, 0020)
+
+    /**
+     * Reads the managers' tags once. If a manager is available the client launches nothing; otherwise it uploads the JARs and
+     * launches a manager under the cap. When the system is full, or the launch fails, the new task is not sent: the folder and
+     * the response queue are deleted, and the run fails with the message of 0003 (0020).
+     */
+    private void ensureManager() {
+        List<Instances.Found> managers = step("reading the tags of the managers", () -> ec2.instances().managers());
+        Instant now = ec2.clock().instant();
+        for (Instances.Found manager : managers) {
+            if (ManagerAvailability.available(manager, now)) {
+                log.info().accept("task " + taskId + ": the manager " + manager.id() + " is available, no manager is launched");
+                return;
+            }
+        }
+        List<String> uploaded = step("uploading the JARs", () -> ec2.jars().uploadIfNeeded());
+        log.info().accept("task " + taskId + ": no manager is available; uploaded the JARs " + uploaded);
+        Map<String, String> tags = Map.of(
+                Instances.ROLE, Instances.ROLE_MANAGER,
+                Instances.NAME, "dsp-ocr manager",
+                Instances.STATUS, "starting",
+                Instances.HEARTBEAT, now.toString(),
+                Instances.CAPACITY, Integer.toString(args.managerClientsN()),
+                Instances.CLIENTS, "1");
+        String script = UserData.forManager(ec2.settings(), args.managerClientsN(), args.workerFilesN());
+        try {
+            String id = step("launching the manager",
+                    () -> ec2.launcher().launch(ec2.settings().managerInstanceType(), tags, script));
+            log.info().accept("task " + taskId + ": launched the manager " + id);
+        } catch (StepFailure e) {
+            deleteResponseQueueAndFolder();
+            if (e.getCause() instanceof Launcher.CapReachedException full) {
+                throw new StepFailure("launching the manager", "the system is full: " + full.count() + " of " + full.cap()
+                        + " instances are in use, and no manager has room. Try again later", full);
+            }
+            throw new StepFailure("launching the manager", "the launch failed (" + e.reason() + "). Try again later",
+                    e.getCause());
+        }
     }
 
     // ---- the waiting loop (D3)

@@ -4,6 +4,8 @@ import dsp.ocr.common.AwsClients;
 import dsp.ocr.common.AwsErrors;
 import dsp.ocr.common.CredentialsSource;
 import dsp.ocr.common.Extender;
+import dsp.ocr.common.Instances;
+import dsp.ocr.common.Launcher;
 import dsp.ocr.common.Log;
 import dsp.ocr.common.MissingCredentialsException;
 import dsp.ocr.common.QueueNames;
@@ -12,15 +14,21 @@ import dsp.ocr.common.Settings;
 import dsp.ocr.common.SettingsException;
 import dsp.ocr.common.Storage;
 import java.io.PrintStream;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import software.amazon.awssdk.services.ec2.Ec2Client;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.sqs.SqsClient;
 
@@ -39,25 +47,34 @@ public final class Manager {
     static final Duration RETRY_DELAY = Duration.ofSeconds(20);
     /** How long the end of the manager waits for a thread that was interrupted. */
     static final Duration THREAD_END_WAIT = Duration.ofSeconds(5);
+    /** The heartbeat thread writes the time to the manager's tag this often (0002). */
+    static final Duration HEARTBEAT_INTERVAL = Duration.ofSeconds(30);
+    /** The scaling thread computes the target number of workers this often, and when a new task was split (0003). */
+    static final Duration SCALING_INTERVAL = Duration.ofSeconds(30);
 
     private Manager() {
     }
 
     /**
-     * Everything that a test replaces: the check of the credentials, the SDK clients, the names of the queues, the
-     * manager ID, the launch time, the pause after a failed receive, the log and the times of the extender and of the
-     * tries again. {@link #production()} is what {@code main} uses.
+     * Everything that a test replaces: the check of the credentials, the SDK clients (the EC2 client only for a manager that
+     * runs on EC2), the instance metadata, the names of the queues, the manager ID, the launch time of a local run, the clock
+     * of the heartbeat, the pause after a failed receive, the log and the times of the extender, of the tries again, of the
+     * heartbeat and of the scaling. {@link #production()} is what {@code main} uses.
      */
     record Environment(Consumer<CredentialsSource> credentialsCheck,
                        BiFunction<Settings, CredentialsSource, SqsClient> sqsFactory,
                        BiFunction<Settings, CredentialsSource, S3Client> s3Factory,
-                       QueueNames queueNames, Supplier<UUID> managerIds, LaunchTime launchTime,
+                       BiFunction<Settings, CredentialsSource, Ec2Client> ec2Factory,
+                       InstanceMetadata metadata,
+                       QueueNames queueNames, Supplier<UUID> managerIds, LaunchTime launchTime, Clock clock,
                        Sleeper sleeper, Log log,
-                       Duration extendInterval, int visibilityTimeoutSeconds, Duration retryDelay) {
+                       Duration extendInterval, int visibilityTimeoutSeconds, Duration retryDelay,
+                       Duration heartbeatInterval, Duration scalingInterval) {
         static Environment production() {
-            return new Environment(AwsClients::requireCredentials, AwsClients::sqs, AwsClients::s3, QueueNames.SYSTEM,
-                    UUID::randomUUID, LaunchTime.startOfTheProcess(), Sleeper.THREAD, Log.of(LOG),
-                    EXTEND_INTERVAL, VISIBILITY_TIMEOUT_SECONDS, RETRY_DELAY);
+            return new Environment(AwsClients::requireCredentials, AwsClients::sqs, AwsClients::s3, AwsClients::ec2,
+                    InstanceMetadata.service(), QueueNames.SYSTEM, UUID::randomUUID, LaunchTime.startOfTheProcess(),
+                    Clock.systemUTC(), Sleeper.THREAD, Log.of(LOG), EXTEND_INTERVAL, VISIBILITY_TIMEOUT_SECONDS, RETRY_DELAY,
+                    HEARTBEAT_INTERVAL, SCALING_INTERVAL);
         }
     }
 
@@ -87,20 +104,41 @@ public final class Manager {
             err.println("Credentials error (" + describe(arguments.credentials()) + "): " + e.getMessage());
             return 1;
         }
+        boolean onEc2 = arguments.location() == ManagerArguments.Location.EC2;
+        // A local manager makes no call to EC2 and creates no EC2 client (0022, "The manager on a local computer").
         try (SqsClient sqs = environment.sqsFactory().apply(arguments.settings(), arguments.credentials());
-             S3Client s3 = environment.s3Factory().apply(arguments.settings(), arguments.credentials())) {
-            return runWithClients(arguments, err, environment, sqs, s3);
+             S3Client s3 = environment.s3Factory().apply(arguments.settings(), arguments.credentials());
+             Ec2Client ec2 = onEc2 ? environment.ec2Factory().apply(arguments.settings(), arguments.credentials()) : null) {
+            return runWithClients(arguments, err, environment, sqs, s3, ec2);
         }
     }
 
     private static int runWithClients(ManagerArguments arguments, PrintStream err, Environment environment,
-                                      SqsClient sqs, S3Client s3) {
+                                      SqsClient sqs, S3Client s3, Ec2Client ec2) {
         Log log = environment.log();
         // A message that fails to decode is logged through the manager's log (0012).
         Queues queues = new Queues(sqs, log::error);
         Storage storage = new Storage(s3);
         UUID managerId = environment.managerIds().get();
         QueueNames names = environment.queueNames();
+
+        // On EC2 the instance ID comes from the metadata service and the launch time from EC2, both once (0022, design D7).
+        // Nothing is created yet, so a failure here leaves nothing behind.
+        LaunchTime launchTime = environment.launchTime();
+        Instances instances = null;
+        String instanceId = null;
+        if (ec2 != null) {
+            instances = new Instances(ec2);
+            try {
+                instanceId = environment.metadata().instanceId();
+                Instant launch = instances.launchTime(instanceId);
+                launchTime = () -> launch;
+            } catch (Throwable e) {
+                log.error("startup failed: the instance ID and the launch time could not be read", e);
+                err.println("Startup error: reading the instance ID and the launch time failed: " + e.getMessage());
+                return 1;
+            }
+        }
 
         String inputQueueUrl;
         String workerQueueUrl;
@@ -116,27 +154,73 @@ public final class Manager {
             err.println("Startup error: creating the queues failed: " + e.getMessage());
             return 1;
         }
-        log.info("manager " + managerId + " started at " + environment.launchTime().get() + ": shared input queue "
-                + inputQueueUrl + ", worker queue " + workerQueueUrl + ", results queue " + resultsQueueUrl
-                + ", manager-clients-n " + arguments.managerClientsN() + ", worker-files-n " + arguments.workerFilesN());
 
         ManagerStop stop = new ManagerStop();
-        Tasks tasks = new Tasks(arguments.managerClientsN());
+        // The number of clients in the tag follows the number of active tasks: a change asks the heartbeat thread for a write.
+        AtomicReference<PeriodicTask> heartbeatRef = new AtomicReference<>();
+        AtomicReference<PeriodicTask> scalingRef = new AtomicReference<>();
+        Tasks tasks = new Tasks(arguments.managerClientsN(), count -> {
+            PeriodicTask heartbeat = heartbeatRef.get();
+            if (heartbeat != null) {
+                heartbeat.runNow();
+            }
+        });
+        ManagerTags tags = ec2 == null ? null : new ManagerTags(instances, instanceId, managerId,
+                arguments.managerClientsN(), environment.clock()::instant, tasks::size);
+        if (tags != null) {
+            // The manager is up and its queues exist: it overwrites what the launching client set while it was booting (0002).
+            try {
+                tags.writeStartup();
+            } catch (Throwable e) {
+                log.error("startup failed: writing the tags of the instance failed", e);
+                err.println("Startup error: writing the tags of the instance failed: " + e.getMessage());
+                deleteQueue(queues, workerQueueUrl, "worker queue", log);
+                deleteQueue(queues, resultsQueueUrl, "results queue", log);
+                return 1;
+            }
+        }
+        log.info("manager " + managerId + " started at " + launchTime.get()
+                + (instanceId == null ? "" : " on the instance " + instanceId) + ": shared input queue " + inputQueueUrl
+                + ", worker queue " + workerQueueUrl + ", results queue " + resultsQueueUrl + ", manager-clients-n "
+                + arguments.managerClientsN() + ", worker-files-n " + arguments.workerFilesN());
+
         TaskActors actors = new TaskActors(TaskActors.threadsFor(arguments.managerClientsN()), log,
                 failure -> stop.stopIfWillNotChange(failure, "a queue of the manager"));
         Extender extender = Extender.withoutLimit(queues, stop, log, environment.extendInterval(),
                 environment.visibilityTimeoutSeconds());
         TaskJobs jobs = new TaskJobs(queues, storage, arguments.settings().s3Bucket(), inputQueueUrl, workerQueueUrl,
-                resultsQueueUrl, tasks, actors, extender, stop, log, environment.retryDelay());
+                resultsQueueUrl, tasks, actors, extender, stop, log, environment.retryDelay(), () -> {
+                    PeriodicTask scaling = scalingRef.get();
+                    if (scaling != null) {
+                        scaling.runNow();
+                    }
+                });
 
         Thread input = new Thread(new InputLoop(queues, inputQueueUrl, tasks, actors, jobs, extender,
-                environment.launchTime(), stop, environment.sleeper(), log), "input");
+                launchTime, stop, environment.sleeper(), log), "input");
         Thread results = new Thread(new ResultsLoop(queues, resultsQueueUrl, actors, jobs, stop, environment.sleeper(), log),
                 "results");
         input.setDaemon(true);
         results.setDaemon(true);
         input.start();
         results.start();
+
+        // The heartbeat and the scaling run only on EC2: one thread each, so no two rounds of one of them overlap (0002, 0003).
+        List<PeriodicTask> periodic = new ArrayList<>();
+        if (tags != null) {
+            Scaler scaler = new Scaler(queues, workerQueueUrl, resultsQueueUrl, instances,
+                    new Launcher(ec2, instances, arguments.settings(), Map.of()), arguments.settings(), managerId,
+                    arguments.workerFilesN(), log);
+            PeriodicTask heartbeat = new PeriodicTask("heartbeat", environment.heartbeatInterval(), tags::writeHeartbeat,
+                    "EC2", log, stop);
+            PeriodicTask scaling = new PeriodicTask("scaling", environment.scalingInterval(), scaler, "EC2", log, stop);
+            periodic.add(heartbeat);
+            periodic.add(scaling);
+            heartbeatRef.set(heartbeat);
+            scalingRef.set(scaling);
+            heartbeat.start();
+            scaling.start();
+        }
 
         try {
             stop.await();
@@ -145,9 +229,10 @@ public final class Manager {
             stop.stop("the manager's main thread was interrupted");
         }
         if (!stop.isStopped()) {
-            return shutDown(stop, tasks, queues, workerQueueUrl, resultsQueueUrl, log, List.of(input, results), actors, extender);
+            return shutDown(stop, tasks, queues, workerQueueUrl, resultsQueueUrl, log, List.of(input, results), actors, extender,
+                    periodic);
         }
-        return end(stop, log, List.of(input, results), actors, extender);
+        return end(stop, log, List.of(input, results), actors, extender, periodic);
     }
 
     /**
@@ -155,12 +240,14 @@ public final class Manager {
      * awaited, the pool and the extender closed. The task messages in hand are neither released nor deleted: they return
      * by their visibility timeout, to another manager (0008, 0022).
      */
-    private static int end(ManagerStop stop, Log log, List<Thread> threads, TaskActors actors, Extender extender) {
+    private static int end(ManagerStop stop, Log log, List<Thread> threads, TaskActors actors, Extender extender,
+                           List<PeriodicTask> periodic) {
         log.error("the manager stops: " + stop.reason());
         threads.forEach(Thread::interrupt);
         actors.close();
         awaitThreads(threads, log, true, THREAD_END_WAIT);
         extender.close();
+        periodic.forEach(PeriodicTask::close);
         return 1;
     }
 
@@ -171,23 +258,25 @@ public final class Manager {
      * instance) are not here: they belong to {@code scaling-and-lifecycle}.
      */
     private static int shutDown(ManagerStop stop, Tasks tasks, Queues queues, String workerQueueUrl, String resultsQueueUrl,
-                                Log log, List<Thread> threads, TaskActors actors, Extender extender) {
+                                Log log, List<Thread> threads, TaskActors actors, Extender extender,
+                                List<PeriodicTask> periodic) {
         log.info("the manager shuts down: it receives no new task and waits for the tasks it has");
         try {
             while (!tasks.awaitAllPlacesFree(100, TimeUnit.MILLISECONDS)) {
                 if (stop.isStopped()) {
-                    return end(stop, log, threads, actors, extender);
+                    return end(stop, log, threads, actors, extender, periodic);
                 }
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             stop.stop("the manager's main thread was interrupted");
-            return end(stop, log, threads, actors, extender);
+            return end(stop, log, threads, actors, extender, periodic);
         }
         threads.forEach(Thread::interrupt);
         actors.close();
         awaitThreads(threads, log, false, THREAD_END_WAIT);
         extender.close();
+        periodic.forEach(PeriodicTask::close);
         deleteQueue(queues, workerQueueUrl, "worker queue", log);
         deleteQueue(queues, resultsQueueUrl, "results queue", log);
         log.info("the manager has shut down");

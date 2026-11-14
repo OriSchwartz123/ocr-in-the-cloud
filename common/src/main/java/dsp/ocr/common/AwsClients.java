@@ -8,6 +8,8 @@ import software.amazon.awssdk.core.exception.SdkClientException;
 import software.amazon.awssdk.core.retry.RetryMode;
 import software.amazon.awssdk.profiles.ProfileFileSystemSetting;
 import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.ec2.Ec2Client;
+import software.amazon.awssdk.services.ec2.Ec2ClientBuilder;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.S3ClientBuilder;
 import software.amazon.awssdk.services.sqs.SqsClient;
@@ -29,6 +31,21 @@ public final class AwsClients {
 
     public static S3Client s3(Settings settings, CredentialsSource source) {
         return s3(settings, source, builder -> { });
+    }
+
+    /** The EC2 client of the client and of the manager: the same region, source and retry strategy as the others (0009). */
+    public static Ec2Client ec2(Settings settings, CredentialsSource source) {
+        return ec2(settings, source, builder -> { });
+    }
+
+    /** For tests only; see {@link #sqs(Settings, CredentialsSource, Consumer)}. */
+    static Ec2Client ec2(Settings settings, CredentialsSource source, Consumer<Ec2ClientBuilder> customizer) {
+        Ec2ClientBuilder builder = Ec2Client.builder()
+                .region(Region.of(settings.awsRegion()))
+                .credentialsProvider(provider(source))
+                .overrideConfiguration(o -> o.retryStrategy(RetryMode.STANDARD));
+        customizer.accept(builder);
+        return builder.build();
     }
 
     /** For tests only: the customizer may set an endpoint and credentials, but must not change the retry strategy. */

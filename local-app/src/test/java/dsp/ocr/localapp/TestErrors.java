@@ -48,4 +48,10 @@ final class TestErrors {
     static S3Exception s3WithCode(String code) {
         return (S3Exception) S3Exception.builder().message("test").statusCode(403).awsErrorDetails(details(code)).build();
     }
+
+    /** An EC2 failure with a code, for the launch and the reads of the tags (ec2-deployment). */
+    static software.amazon.awssdk.services.ec2.model.Ec2Exception ec2WithCode(String code) {
+        return (software.amazon.awssdk.services.ec2.model.Ec2Exception) software.amazon.awssdk.services.ec2.model.Ec2Exception
+                .builder().message("test").statusCode(400).awsErrorDetails(details(code)).build();
+    }
 }

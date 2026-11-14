@@ -4,6 +4,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.function.IntConsumer;
 
 /**
  * The active tasks by task ID, and the free capacity of the manager (design D5, 0001, 0004): a place for each of the
@@ -15,10 +16,21 @@ final class Tasks {
     private final ConcurrentHashMap<UUID, Task> active = new ConcurrentHashMap<>();
     private final Semaphore places;
     private final int capacity;
+    private final IntConsumer onChange;
 
     Tasks(int capacity) {
+        this(capacity, count -> { });
+    }
+
+    /**
+     * {@code onChange} hears the number of active tasks after every {@link #add} and every {@link #end} that ended a task
+     * (ec2-deployment: the manager writes it in its tag, 0002). It runs in the thread of the caller, outside any lock of
+     * this class, and must not throw.
+     */
+    Tasks(int capacity, IntConsumer onChange) {
         this.capacity = capacity;
         this.places = new Semaphore(capacity);
+        this.onChange = onChange;
     }
 
     /** Waits for a free place and takes it. The caller gives it back with {@link #releasePlace} or {@link #end}. */
@@ -32,6 +44,7 @@ final class Tasks {
 
     void add(Task task) {
         active.put(task.id, task);
+        onChange.accept(active.size());
     }
 
     /** The active task, or null. */
@@ -48,6 +61,7 @@ final class Tasks {
             return false;
         }
         places.release();
+        onChange.accept(active.size());
         return true;
     }
 

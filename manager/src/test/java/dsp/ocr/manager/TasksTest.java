@@ -18,6 +18,41 @@ class TasksTest {
         return new Task(UUID.randomUUID(), "https://queue", "handle");
     }
 
+    // ---- ec2-deployment, task 4.3 (0002): the listener hears every change of the number of active tasks
+
+    @Test
+    void theListenerHearsTheNumberOfActiveTasksAfterEveryAddAndEnd() {
+        java.util.List<Integer> heard = new java.util.concurrent.CopyOnWriteArrayList<>();
+        Tasks tasks = new Tasks(3, heard::add);
+        Task first = task();
+        Task second = task();
+        tasks.add(first);
+        tasks.add(second);
+        tasks.end(first.id);
+        tasks.end(second.id);
+        assertEquals(java.util.List.of(1, 2, 1, 0), heard);
+    }
+
+    @Test
+    void aSecondEndOfTheSameTaskIsNotHeard() {
+        java.util.List<Integer> heard = new java.util.concurrent.CopyOnWriteArrayList<>();
+        Tasks tasks = new Tasks(1, heard::add);
+        Task task = task();
+        tasks.add(task);
+        tasks.end(task.id);
+        tasks.end(task.id);
+        assertEquals(java.util.List.of(1, 0), heard);
+    }
+
+    @Test
+    void aTaskThatIsGivenAPlaceButNeverAddedIsNotHeard() throws Exception {
+        java.util.List<Integer> heard = new java.util.concurrent.CopyOnWriteArrayList<>();
+        Tasks tasks = new Tasks(1, heard::add);
+        tasks.acquirePlace();
+        tasks.releasePlace();
+        assertEquals(java.util.List.of(), heard);
+    }
+
     @Test
     void aTaskThatWasAddedIsFoundByItsId() {
         Tasks tasks = new Tasks(2);

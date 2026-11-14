@@ -62,6 +62,56 @@ class TaskJobsTest {
         assertSame(task, tasks.get(id), "the task still waits for its results");
     }
 
+    // ---- ec2-deployment, task 4.5 (0003, design D8): the scaling is asked for when a new task has been split
+
+    private TaskJobs jobsWithHook(java.util.concurrent.atomic.AtomicInteger asked) {
+        return new TaskJobs(queues, new Storage(new FakeS3()), "bucket", inputQueue, workerQueue, "unused-results-queue", tasks,
+                actors, extender, stop, log, Duration.ofMillis(10), asked::incrementAndGet);
+    }
+
+    private static Task taskWithLines(UUID id, int count) {
+        Task task = new Task(id, "https://response", "handle");
+        for (int line = 1; line <= count; line++) {
+            task.toSend.add(new InputFile.Line(line, "http://x/" + line + ".png", true));
+            task.linkLines.add(line);
+            task.awaiting.add(line);
+        }
+        return task;
+    }
+
+    @Test
+    void theScalingIsAskedForOnceWhenTheLastImageTasksOfATaskAreSent() {
+        actors.close();
+        java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
+        TaskJobs jobs = jobsWithHook(asked);
+        UUID id = UUID.randomUUID();
+        tasks.add(taskWithLines(id, 120));
+        jobs.sendNext(id);
+        jobs.sendNext(id);
+        assertEquals(0, asked.get(), "the split of the task is not over");
+        jobs.sendNext(id);
+        assertEquals(1, asked.get());
+    }
+
+    @Test
+    void aSendJobOfATaskThatWasGivenUpDoesNotAskForTheScaling() {
+        java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
+        jobsWithHook(asked).sendNext(UUID.randomUUID());
+        assertEquals(0, asked.get());
+    }
+
+    @Test
+    void aFailedSendDoesNotAskForTheScaling() {
+        actors.close();
+        java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
+        TaskJobs jobs = jobsWithHook(asked);
+        UUID id = UUID.randomUUID();
+        tasks.add(taskWithLines(id, 3));
+        sqs.failNext("sendMessage", software.amazon.awssdk.core.exception.SdkClientException.create("no route"));
+        jobs.sendNext(id);
+        assertEquals(0, asked.get());
+    }
+
     @Test
     void aSendJobOfATaskThatWasGivenUpDoesNothing() {
         jobs.sendNext(UUID.randomUUID());

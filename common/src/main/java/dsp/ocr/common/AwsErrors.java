@@ -17,10 +17,12 @@ public final class AwsErrors {
      * The error codes of a permanent access failure (0020): a code that a retry cannot change. Each is on the AWS
      * pages of errors: SQS "Common errors" (AccessDeniedException, NotAuthorized, InvalidClientTokenId) and the S3
      * "Error" reference (AccessDenied, InvalidAccessKeyId, SignatureDoesNotMatch: a wrong secret key). UnrecognizedClientException is on neither page.
+     * UnauthorizedOperation is EC2's code of a missing permission, from its list of common client errors (0020, "EC2's code of a
+     * missing permission").
      */
     static final Set<String> PERMANENT_ACCESS_CODES = Set.of(
             "AccessDenied", "AccessDeniedException", "NotAuthorized", "InvalidAccessKeyId", "InvalidClientTokenId",
-            "SignatureDoesNotMatch");
+            "SignatureDoesNotMatch", "UnauthorizedOperation");
 
     /**
      * The error codes of a receipt handle that is no longer valid (0021). Both are on the SQS API reference of

@@ -18,6 +18,8 @@ import software.amazon.awssdk.services.sqs.model.DeleteMessageRequest;
 import software.amazon.awssdk.services.sqs.model.DeleteMessageResponse;
 import software.amazon.awssdk.services.sqs.model.DeleteQueueRequest;
 import software.amazon.awssdk.services.sqs.model.DeleteQueueResponse;
+import software.amazon.awssdk.services.sqs.model.GetQueueAttributesRequest;
+import software.amazon.awssdk.services.sqs.model.GetQueueAttributesResponse;
 import software.amazon.awssdk.services.sqs.model.GetQueueUrlRequest;
 import software.amazon.awssdk.services.sqs.model.GetQueueUrlResponse;
 import software.amazon.awssdk.services.sqs.model.ListQueuesRequest;
@@ -75,6 +77,7 @@ public final class FakeSqs implements SqsClient {
     public final List<ReceiveMessageRequest> receiveRequests = new ArrayList<>();
     public final List<ChangeMessageVisibilityRequest> visibilityRequests = new ArrayList<>();
     public final List<DeleteMessageRequest> deleteRequests = new ArrayList<>();
+    public final List<GetQueueAttributesRequest> attributeRequests = new ArrayList<>();
 
     /** The given exception is thrown by the next call of the named method (for example "receiveMessage"), once. */
     public synchronized void failNext(String method, RuntimeException error) {
@@ -175,6 +178,29 @@ public final class FakeSqs implements SqsClient {
         queue(request.queueUrl());
         queues.remove(request.queueUrl());
         return DeleteQueueResponse.builder().build();
+    }
+
+    /**
+     * Only the two counters of the messages: the waiting ones (not hidden) and the in-flight ones (hidden), as SQS counts
+     * them, exactly. The real counters are approximate (0003).
+     */
+    @Override
+    public synchronized GetQueueAttributesResponse getQueueAttributes(GetQueueAttributesRequest request) {
+        maybeFail("getQueueAttributes");
+        attributeRequests.add(request);
+        FakeQueue queue = queue(request.queueUrl());
+        long hidden = queue.messages.stream().filter(m -> m.hidden).count();
+        Map<QueueAttributeName, String> attributes = new HashMap<>();
+        for (QueueAttributeName name : request.attributeNames()) {
+            if (name == QueueAttributeName.APPROXIMATE_NUMBER_OF_MESSAGES) {
+                attributes.put(name, Long.toString(queue.messages.size() - hidden));
+            } else if (name == QueueAttributeName.APPROXIMATE_NUMBER_OF_MESSAGES_NOT_VISIBLE) {
+                attributes.put(name, Long.toString(hidden));
+            } else {
+                throw new IllegalArgumentException("FakeSqs does not know the attribute " + name);
+            }
+        }
+        return GetQueueAttributesResponse.builder().attributes(attributes).build();
     }
 
     @Override

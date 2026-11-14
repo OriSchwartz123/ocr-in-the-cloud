@@ -122,6 +122,62 @@ class ManagerTest {
         assertTrue(env.sqs.sendRequests.isEmpty(), "the manager sends nothing at startup");
     }
 
+    // ---- Task 4.2 of ec2-deployment: the instance ID and the launch time on EC2, and nothing of it on a local computer
+
+    @Test
+    void onEc2TheLogNamesTheInstanceIdAndTheLaunchTimeOfThatInstanceInEc2() {
+        env.ec2.setClock(java.time.Clock.fixed(Instant.parse("2026-11-14T09:00:00Z"), java.time.ZoneOffset.UTC));
+        env.instanceId = env.ec2.add("running", java.util.Map.of());
+        env.prepareQueues();
+        running = env.new Running(true, 2);
+        ManagerTestEnvironment.waitUntil(() -> env.log.infos.stream().anyMatch(l -> l.contains("started at")));
+
+        String line = env.log.infos.stream().filter(l -> l.contains("started at")).findFirst().orElseThrow();
+        assertTrue(line.contains(env.instanceId), line);
+        assertTrue(line.contains("2026-11-14T09:00:00Z"), line);
+        assertFalse(line.contains(ManagerTestEnvironment.LAUNCH.toString()), "not the launch time of the test's local source: " + line);
+    }
+
+    @Test
+    void aLocalManagerMakesNoCallToEc2AndNoCallToTheMetadataServiceAndStartsNoPeriodicThread() {
+        env.metadataFailure = new IllegalStateException("the metadata service must not be called");
+        env.prepareQueues();
+        running = env.new Running(2);
+        ManagerTestEnvironment.waitUntil(() -> env.log.infos.stream().anyMatch(l -> l.contains("started at")));
+
+        String line = env.log.infos.stream().filter(l -> l.contains("started at")).findFirst().orElseThrow();
+        assertTrue(line.contains(ManagerTestEnvironment.LAUNCH.toString()), "the start of the process: " + line);
+        assertFalse(line.contains("on the instance"), line);
+        assertEquals(2, env.clientsCreated.get(), "an SQS client and an S3 client, and no EC2 client");
+        assertTrue(env.ec2.describeRequests.isEmpty());
+        assertTrue(env.ec2.tagRequests.isEmpty());
+        assertTrue(env.ec2.runRequests.isEmpty());
+        assertFalse(Thread.getAllStackTraces().keySet().stream().anyMatch(t -> t.getName().startsWith("periodic-")),
+                "no heartbeat thread and no scaling thread");
+    }
+
+    @Test
+    void aFailureOfTheMetadataServiceExitsWithStatus1BeforeAnyQueueOrThread() {
+        env.metadataFailure = new IllegalStateException("no metadata service here");
+
+        assertEquals(1, Manager.run(env.ec2Arguments(2), env.err, env.environment()));
+
+        assertTrue(env.errText().contains("instance ID"), env.errText());
+        assertTrue(env.sqs.createRequests.isEmpty(), "no queue is created");
+        assertTrue(env.ec2.tagRequests.isEmpty());
+    }
+
+    @Test
+    void aFailureToReadTheLaunchTimeExitsWithStatus1BeforeAnyQueueOrThread() {
+        env.instanceId = "i-doesnotexist00001"; // the fake EC2 has no such instance
+
+        assertEquals(1, Manager.run(env.ec2Arguments(2), env.err, env.environment()));
+
+        assertTrue(env.errText().contains("launch time"), env.errText());
+        assertTrue(env.sqs.createRequests.isEmpty(), "no queue is created");
+        assertTrue(env.ec2.tagRequests.isEmpty());
+    }
+
     @Test
     void theLaunchTimeOfTheProductIsTheStartOfTheProcessAndStaysTheSame() throws InterruptedException {
         Instant before = Instant.now();

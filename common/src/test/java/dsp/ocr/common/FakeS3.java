@@ -29,6 +29,8 @@ import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.HeadBucketRequest;
 import software.amazon.awssdk.services.s3.model.HeadBucketResponse;
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.ListBucketsRequest;
 import software.amazon.awssdk.services.s3.model.ListBucketsResponse;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
@@ -190,6 +192,23 @@ public final class FakeS3 implements S3Client {
                     AbortableInputStream.create(new ByteArrayInputStream(bytes)));
         } catch (Exception e) {
             throw SdkClientException.create("transformer failed", e);
+        }
+    }
+
+    /** The size, and as the ETag the MD5 of the content in quotes, as S3 gives for an object uploaded in one part. */
+    @Override
+    public synchronized HeadObjectResponse headObject(HeadObjectRequest request) {
+        maybeFail("headObject");
+        byte[] bytes = bucket(request.bucket()).get(request.key());
+        if (bytes == null) {
+            throw NoSuchKeyException.builder().message("Not Found").build();
+        }
+        try {
+            byte[] md5 = java.security.MessageDigest.getInstance("MD5").digest(bytes);
+            return HeadObjectResponse.builder().contentLength((long) bytes.length)
+                    .eTag("\"" + java.util.HexFormat.of().formatHex(md5) + "\"").build();
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
         }
     }
 

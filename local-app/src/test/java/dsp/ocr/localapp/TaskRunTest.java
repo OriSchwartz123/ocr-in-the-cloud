@@ -79,7 +79,7 @@ class TaskRunTest {
         output = Path.of(args.outputFile());
         RunLog log = new RunLog(infoLog::add, warnLog::add, errorLog::add);
         ClientAws aws = new ClientAws(queues, new Storage(s3), names, BUCKET, "us-east-1");
-        return new TaskRun(args, aws, TASK, this::pause, err, log).run();
+        return new TaskRun(args, aws, TestEc2.neverLaunching(s3, BUCKET), TASK, this::pause, err, log).run();
     }
 
     /** Records a pause; a loop that never ends fails the test instead of filling the memory. */
@@ -243,7 +243,7 @@ class TaskRunTest {
             }
         }, warnLog::add, errorLog::add);
         ClientAws aws = new ClientAws(queues, new Storage(s3), names, BUCKET, "us-east-1");
-        return new TaskRun(args, aws, TASK, this::pause, err, log).run();
+        return new TaskRun(args, aws, TestEc2.neverLaunching(s3, BUCKET), TASK, this::pause, err, log).run();
     }
 
     @Test

@@ -43,11 +43,24 @@ final class TaskJobs {
     private final ManagerStop stop;
     private final Log log;
     private final Duration retryDelay;
+    private final Runnable afterSplit;
     private final SummaryLineCodec summaryCodec = new SummaryLineCodec();
 
     TaskJobs(Queues queues, Storage storage, String bucket, String inputQueueUrl, String workerQueueUrl,
              String resultsQueueUrl, Tasks tasks, TaskActors actors, Extender extender, ManagerStop stop, Log log,
              Duration retryDelay) {
+        this(queues, storage, bucket, inputQueueUrl, workerQueueUrl, resultsQueueUrl, tasks, actors, extender, stop, log,
+                retryDelay, () -> { });
+    }
+
+    /**
+     * {@code afterSplit} runs when the last image task of a new task has been sent (ec2-deployment, 0003): the manager asks
+     * its scaling thread to compute the target now. It runs in the thread of the job and must not throw or wait.
+     */
+    TaskJobs(Queues queues, Storage storage, String bucket, String inputQueueUrl, String workerQueueUrl,
+             String resultsQueueUrl, Tasks tasks, TaskActors actors, Extender extender, ManagerStop stop, Log log,
+             Duration retryDelay, Runnable afterSplit) {
+        this.afterSplit = afterSplit;
         this.queues = queues;
         this.storage = storage;
         this.bucket = bucket;
@@ -179,6 +192,7 @@ final class TaskJobs {
         if (!task.toSend.isEmpty()) {
             actors.submit(taskId, () -> sendNext(taskId));
         } else {
+            afterSplit.run();
             finishIfComplete(task);
         }
     }

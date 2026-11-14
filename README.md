@@ -11,8 +11,9 @@ Distributed System Programming, BGU — due 22/11.
 
 ## How to run
 ```
-java -jar <jar> inputFileName outputFileName manager-clients-n worker-files-n [terminate]
+java -jar dist/local-app.jar inputFileName outputFileName manager-clients-n worker-files-n [terminate]
 ```
+`mvnw.cmd clean verify` copies `local-app.jar`, `manager.jar` and `worker.jar` to `dist/`. Run the client from there: it uploads `manager.jar` and `worker.jar` from its own folder to S3 when it has to launch a manager (0009).
 TODO: prerequisites, AWS Academy setup, how credentials are provided (without exposing them).
 
 ## How the system works

@@ -19,6 +19,7 @@ import software.amazon.awssdk.core.exception.SdkClientException;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.retries.StandardRetryStrategy;
 import software.amazon.awssdk.retries.api.RetryStrategy;
+import software.amazon.awssdk.services.ec2.Ec2Client;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.sqs.SqsClient;
 
@@ -97,6 +98,48 @@ class AwsClientsTest {
                     .endpointOverride(server.uri()).forcePathStyle(true)
                     .credentialsProvider(AnonymousCredentialsProvider.create()))) {
                 assertThrows(SdkClientException.class, s3::listBuckets);
+            }
+            assertEquals(3, server.connections());
+        }
+    }
+
+    // ---- the EC2 client (ec2-deployment, task 2.1; 0009, "The EC2 client")
+
+    @ParameterizedTest
+    @EnumSource(CredentialsSource.class)
+    void ec2RegionComesFromTheSettings(CredentialsSource source) {
+        try (Ec2Client ec2 = AwsClients.ec2(settings("us-west-2"), source)) {
+            assertEquals(Region.US_WEST_2, ec2.serviceClientConfiguration().region());
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(CredentialsSource.class)
+    void ec2RetryStrategyIsStandardWithThreeAttempts(CredentialsSource source) {
+        try (Ec2Client ec2 = AwsClients.ec2(settings("us-east-1"), source)) {
+            RetryStrategy strategy = ec2.serviceClientConfiguration().overrideConfiguration().retryStrategy().orElseThrow();
+            assertInstanceOf(StandardRetryStrategy.class, strategy);
+            assertEquals(3, strategy.maxAttempts());
+        }
+    }
+
+    @Test
+    void ec2UsesOnlyTheSourceOfTheComponent() {
+        try (Ec2Client file = AwsClients.ec2(settings("us-east-1"), CredentialsSource.CREDENTIALS_FILE);
+             Ec2Client instance = AwsClients.ec2(settings("us-east-1"), CredentialsSource.INSTANCE_PROFILE)) {
+            assertEquals(ProfileCredentialsProvider.class, file.serviceClientConfiguration().credentialsProvider().getClass());
+            assertEquals(InstanceProfileCredentialsProvider.class,
+                    instance.serviceClientConfiguration().credentialsProvider().getClass());
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(CredentialsSource.class)
+    void ec2ClientMakesExactlyThreeAttempts(CredentialsSource source) throws Exception {
+        try (ClosingServer server = new ClosingServer()) {
+            try (Ec2Client ec2 = AwsClients.ec2(settings("us-east-1"), source, builder -> builder
+                    .endpointOverride(server.uri()).credentialsProvider(AnonymousCredentialsProvider.create()))) {
+                assertThrows(SdkClientException.class, ec2::describeInstances);
             }
             assertEquals(3, server.connections());
         }

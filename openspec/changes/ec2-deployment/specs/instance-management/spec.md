@@ -116,7 +116,7 @@ Before every launch, the launching component SHALL count the system's instances 
 
 ### Requirement: An available manager
 
-A manager SHALL count as available to a client when its instance is running, its status tag is `active` or `starting` and not `shutting-down`, its heartbeat is live, and its current number of clients is less than its capacity (0002).
+A manager SHALL count as available to a client when its instance is `pending` or `running` (a manager that the client just launched is `pending` for its first seconds), its status tag is `active` or `starting` and not `shutting-down`, its heartbeat is live, and its current number of clients is less than its capacity (0002).
 
 #### Scenario: A full manager
 - **WHEN** the only manager is running, `active`, with a live heartbeat, and its number of clients equals its capacity

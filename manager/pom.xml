@@ -15,6 +15,11 @@
             <groupId>dsp.ocr</groupId>
             <artifactId>common</artifactId>
         </dependency>
+        <!-- The instance metadata client: the manager's instance ID on EC2 (0009, "The SDK artifact imds"; 0022). -->
+        <dependency>
+            <groupId>software.amazon.awssdk</groupId>
+            <artifactId>imds</artifactId>
+        </dependency>
         <!-- The logging provider is chosen by the runnable modules only, never by the library "common". -->
         <dependency>
             <groupId>org.slf4j</groupId>
@@ -53,6 +58,31 @@
                                     <mainClass>dsp.ocr.manager.Manager</mainClass>
                                 </transformer>
                             </transformers>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <!-- Copies the shaded JAR to dist/ (0009). Declared after the shade plugin: same phase, so it runs after it. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-resources-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>copy-jar-to-dist</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>copy-resources</goal>
+                        </goals>
+                        <configuration>
+                            <outputDirectory>${maven.multiModuleProjectDirectory}/dist</outputDirectory>
+                            <resources>
+                                <resource>
+                                    <directory>${project.build.directory}</directory>
+                                    <includes>
+                                        <include>${project.build.finalName}.jar</include>
+                                    </includes>
+                                </resource>
+                            </resources>
                         </configuration>
                     </execution>
                 </executions>

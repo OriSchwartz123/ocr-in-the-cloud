@@ -38,6 +38,8 @@ class WorkerArgumentsTest {
     @Test
     void theManagersOwnNArgumentsAreRejectedByName() {
         assertTrue(errorOf("ocr.tessdata=/a", "manager.clients.n=1").contains("manager.clients.n"));
+        // ec2-deployment, task 4.1: the manager's environment argument is not the worker's
+        assertTrue(errorOf("ocr.tessdata=/a", "environment=local").contains("environment"));
         assertTrue(errorOf("ocr.tessdata=/a", "worker.files.n=1").contains("worker.files.n"));
     }
 

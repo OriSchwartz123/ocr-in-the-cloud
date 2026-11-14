@@ -96,6 +96,44 @@ class ManagerArgumentsTest {
         assertTrue(errorOf(with("queue.worker=https://q")).contains("queue.worker"));
     }
 
+    // ---- ec2-deployment, task 4.1 (0022, "The manager on a local computer"): the argument environment
+
+    @Test
+    void noEnvironmentArgumentGivesEc2() {
+        assertEquals(ManagerArguments.Location.EC2, ManagerArguments.parse(with()).location());
+        assertEquals(ManagerArguments.Location.EC2, ManagerArguments.parse(with("environment=ec2")).location());
+    }
+
+    @Test
+    void environmentLocalGivesALocalRun() {
+        assertEquals(ManagerArguments.Location.LOCAL, ManagerArguments.parse(with("environment=local")).location());
+    }
+
+    @Test
+    void anotherEnvironmentValueFailsAndNamesTheArgumentAndTheTwoValues() {
+        String message = errorOf(with("environment=cloud"));
+        assertTrue(message.contains("environment"), message);
+        assertTrue(message.contains("ec2") && message.contains("local"), message);
+    }
+
+    @Test
+    void aSecondEnvironmentArgumentFailsAndNamesIt() {
+        assertTrue(errorOf(with("environment=local", "environment=ec2")).contains("environment"));
+    }
+
+    @Test
+    void anEmptyEnvironmentFailsAndNamesIt() {
+        assertTrue(errorOf(with("environment=")).contains("environment"));
+    }
+
+    @Test
+    void environmentDoesNotChangeTheCredentialsSource() {
+        ManagerArguments local = ManagerArguments.parse(with("environment=local"));
+        assertEquals(CredentialsSource.INSTANCE_PROFILE, local.credentials());
+        ManagerArguments ec2 = ManagerArguments.parse(with("environment=ec2", "credentials=profile"));
+        assertEquals(CredentialsSource.CREDENTIALS_FILE, ec2.credentials());
+    }
+
     @Test
     void aMissingSettingIsStillReportedByName() {
         assertTrue(errorOf("manager.clients.n=2", "worker.files.n=5").contains("aws.region"));

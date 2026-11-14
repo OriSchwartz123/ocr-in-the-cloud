@@ -69,6 +69,28 @@ class AwsErrorsTest {
         assertTrue(AwsErrors.isPermanentAccessFailure(new RuntimeException("wrapper", withCode("AccessDenied"))));
     }
 
+    /** ec2-deployment, task 2.4 (0020, "EC2's code of a missing permission"). */
+    @Test
+    void ec2UnauthorizedOperationIsAPermanentAccessFailure() {
+        assertTrue(AwsErrors.isPermanentAccessFailure(withCode("UnauthorizedOperation")));
+        assertTrue(AwsErrors.isCredentialsOrAccessFailure(withCode("UnauthorizedOperation")));
+        assertFalse(AwsErrors.isExpiredCredentials(withCode("UnauthorizedOperation")));
+    }
+
+    @Test
+    void noEc2CodeIsAMissingQueueOrAReceiptHandleError() {
+        for (String code : new String[] {"UnauthorizedOperation", "InstanceLimitExceeded", "InsufficientInstanceCapacity",
+            "RequestLimitExceeded", "InvalidInstanceID.NotFound", "InvalidAMIID.NotFound"}) {
+            assertFalse(AwsErrors.isQueueMissing(withCode(code)), code);
+            assertFalse(AwsErrors.isReceiptHandleError(withCode(code)), code);
+            assertFalse(AwsErrors.isReceiptHandleCallError(withCode(code)), code);
+        }
+        // Only a missing permission stops a component; a limit or a throttle may pass (0003, 0022).
+        for (String code : new String[] {"InstanceLimitExceeded", "InsufficientInstanceCapacity", "RequestLimitExceeded"}) {
+            assertFalse(AwsErrors.isCredentialsOrAccessFailure(withCode(code)), code);
+        }
+    }
+
     @Test
     void expiredCredentialsAreBothButAnythingElseIsNeither() {
         assertTrue(AwsErrors.isCredentialsOrAccessFailure(withCode("ExpiredToken")));

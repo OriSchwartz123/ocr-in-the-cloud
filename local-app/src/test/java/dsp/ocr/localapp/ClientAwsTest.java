@@ -146,7 +146,7 @@ class ClientAwsTest {
                 new String[] {input.toString(), output.toString(), "2", "5", "terminate"});
         AtomicReference<Integer> status = new AtomicReference<>();
         Assertions.assertTimeoutPreemptively(Duration.ofMinutes(3), () -> status.set(
-                new TaskRun(args, aws, taskId, Sleeper.THREAD, err, RunLog.SLF4J).run()));
+                new TaskRun(args, aws, TestEc2.neverLaunching(new dsp.ocr.common.FakeS3(), run.bucket()), taskId, Sleeper.THREAD, err, RunLog.SLF4J).run()));
         Throwable manager = managerFailure.get();
         if (manager != null) {
             throw new AssertionError("the manager thread failed", manager);

@@ -30,6 +30,40 @@ class QueuesTest {
     private final List<String> errorLog = new ArrayList<>();
     private final Queues queues = new Queues(sqs, errorLog::add);
 
+    // ---- messageCount (ec2-deployment, 0003): waiting and in-flight messages together
+
+    @Test
+    void messageCountOfAnEmptyQueueIsZero() {
+        String url = queues.createQueue("dsp-ocr-test-count");
+        assertEquals(0, queues.messageCount(url));
+    }
+
+    @Test
+    void messageCountAddsTheWaitingAndTheInFlightMessages() {
+        String url = queues.createQueue("dsp-ocr-test-count");
+        for (int i = 0; i < 5; i++) {
+            queues.send(url, DONE);
+        }
+        assertEquals(5, queues.messageCount(url));
+        queues.receive(url, Done.class);   // one is now in flight: not visible, and still counted
+        queues.receive(url, Done.class);
+        assertEquals(5, queues.messageCount(url));
+    }
+
+    @Test
+    void messageCountAsksForBothCountersAndNoOtherAttribute() {
+        String url = queues.createQueue("dsp-ocr-test-count");
+        queues.messageCount(url);
+        var request = sqs.attributeRequests.get(0);
+        assertEquals(List.of(QueueAttributeName.APPROXIMATE_NUMBER_OF_MESSAGES,
+                QueueAttributeName.APPROXIMATE_NUMBER_OF_MESSAGES_NOT_VISIBLE), request.attributeNames());
+    }
+
+    @Test
+    void messageCountOfAMissingQueueThrowsQueueDoesNotExist() {
+        assertThrows(QueueDoesNotExistException.class, () -> queues.messageCount("https://sqs.fake.amazonaws.com/000000000000/none"));
+    }
+
     // ---- findQueueUrl (client-aws-wiring, 3.1)
 
     @Test

@@ -3,6 +3,7 @@ package dsp.ocr.manager;
 import dsp.ocr.common.CallLog;
 import dsp.ocr.common.CredentialsSource;
 import dsp.ocr.common.Done;
+import dsp.ocr.common.FakeEc2;
 import dsp.ocr.common.FakeS3;
 import dsp.ocr.common.FakeSqs;
 import dsp.ocr.common.ImageTask;
@@ -42,6 +43,8 @@ final class ManagerTestEnvironment {
 
     final FakeSqs sqs = new FakeSqs();
     final FakeS3 s3 = new FakeS3();
+    /** The EC2 of the tests of a manager that runs on EC2 (ec2-deployment); a local manager never calls it. */
+    final FakeEc2 ec2 = new FakeEc2();
     final CallLog callLog = new CallLog();
     final RecordingLog log = new RecordingLog();
     final List<Duration> pauses = new CopyOnWriteArrayList<>();
@@ -63,6 +66,13 @@ final class ManagerTestEnvironment {
     volatile Instant launch = LAUNCH;
     volatile Duration extendInterval = Duration.ofSeconds(60);
     volatile Duration retryDelay = Duration.ofMillis(50);
+    /** The instance ID that the metadata service gives; a test sets it, or makes the service fail with {@link #metadataFailure}. */
+    volatile String instanceId = "i-0manager000000001";
+    volatile RuntimeException metadataFailure;
+    volatile Instant clockNow = LAUNCH.plusSeconds(10);
+    /** Long, so that the heartbeat and the scaling run only when a test asks for a round or sets a short interval. */
+    volatile Duration heartbeatInterval = Duration.ofHours(1);
+    volatile Duration scalingInterval = Duration.ofHours(1);
 
     String inputQueue;
     String workerQueue;
@@ -99,12 +109,39 @@ final class ManagerTestEnvironment {
                     clientsCreated.incrementAndGet();
                     return guarded(callLog.wrap(s3));
                 },
+                (settings, source) -> {
+                    clientsCreated.incrementAndGet();
+                    return ec2;
+                },
+                () -> {
+                    RuntimeException failure = metadataFailure;
+                    if (failure != null) {
+                        throw failure;
+                    }
+                    return instanceId;
+                },
                 names, () -> MANAGER_ID, () -> launch,
+                new Clock() {
+                    @Override
+                    public java.time.ZoneId getZone() {
+                        return ZoneOffset.UTC;
+                    }
+
+                    @Override
+                    public Clock withZone(java.time.ZoneId zone) {
+                        return this;
+                    }
+
+                    @Override
+                    public Instant instant() {
+                        return clockNow;
+                    }
+                },
                 duration -> {
                     pauses.add(duration);
                     Thread.sleep(5);
                 },
-                log, extendInterval, 60, retryDelay);
+                log, extendInterval, 60, retryDelay, heartbeatInterval, scalingInterval);
     }
 
     /** A client that makes a read of an input file wait for the gate, or fail, when the test asks; everything else goes through. */
@@ -132,7 +169,16 @@ final class ManagerTestEnvironment {
                 });
     }
 
+    /** The arguments of a manager that runs on a local computer (environment=local): the tests of manager-core and before. */
     String[] arguments(int managerClientsN, String... extra) {
+        List<String> args = new ArrayList<>(List.of(ec2Arguments(managerClientsN)));
+        args.add("environment=local");
+        args.addAll(List.of(extra));
+        return args.toArray(new String[0]);
+    }
+
+    /** The arguments of a manager that runs on EC2: no {@code environment} argument, as user-data gives none (0022). */
+    String[] ec2Arguments(int managerClientsN, String... extra) {
         List<String> args = new ArrayList<>(List.of("aws.region=us-east-1", "s3.bucket=" + BUCKET, "ami.id=ami-1",
                 "manager.instance.type=t3.small", "worker.instance.type=t3.medium", "instances.global.cap=9",
                 "manager.clients.n=" + managerClientsN, "worker.files.n=5", "credentials=profile"));
@@ -222,8 +268,13 @@ final class ManagerTestEnvironment {
         final Thread thread;
 
         Running(int managerClientsN, String... extraArguments) {
-            thread = new Thread(() -> status.set(Manager.run(arguments(managerClientsN, extraArguments), err, environment())),
-                    "manager-main");
+            this(false, managerClientsN, extraArguments);
+        }
+
+        /** {@code onEc2}: the manager of a launched instance, with no {@code environment} argument; else a local manager. */
+        Running(boolean onEc2, int managerClientsN, String... extraArguments) {
+            String[] arguments = onEc2 ? ec2Arguments(managerClientsN, extraArguments) : arguments(managerClientsN, extraArguments);
+            thread = new Thread(() -> status.set(Manager.run(arguments, err, environment())), "manager-main");
             thread.setDaemon(true);
             thread.start();
         }

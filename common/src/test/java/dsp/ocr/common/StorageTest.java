@@ -128,4 +128,29 @@ class StorageTest {
         assertArrayEquals("second".getBytes(StandardCharsets.UTF_8), s3.bytes("b", "k"));
         assertEquals(1, s3.keys("b").size());
     }
+
+    // ---- head: the size and the ETag of an object, for the upload of the JARs (ec2-deployment, 0009)
+
+    @Test
+    void headOfAnObjectGivesItsSizeAndTheMd5AsEtagWithoutQuotes() {
+        storage.createBucketIfMissing("b", "us-east-1");
+        s3.put("b", "jars/worker.jar", "hello".getBytes(StandardCharsets.UTF_8));
+        Storage.ObjectInfo info = storage.head(new S3Location("b", "jars/worker.jar")).orElseThrow();
+        assertEquals(5, info.size());
+        assertEquals("5d41402abc4b2a76b9719d911017c592", info.etag());   // the MD5 of "hello"
+    }
+
+    @Test
+    void headOfAKeyThatDoesNotExistIsEmpty() {
+        storage.createBucketIfMissing("b", "us-east-1");
+        assertTrue(storage.head(new S3Location("b", "jars/worker.jar")).isEmpty());
+    }
+
+    @Test
+    void headOfAnotherFailureReachesTheCaller() {
+        storage.createBucketIfMissing("b", "us-east-1");
+        s3.failNext("headObject", software.amazon.awssdk.core.exception.SdkClientException.create("no route"));
+        assertThrows(software.amazon.awssdk.core.exception.SdkClientException.class,
+                () -> storage.head(new S3Location("b", "k")));
+    }
 }

@@ -130,6 +130,11 @@ class LocalApplicationTest {
             }
 
             @Override
+            public ClientEc2 ec2() {
+                return TestEc2.neverLaunching(s3, FakeManager.BUCKET);
+            }
+
+            @Override
             public void close() {
             }
         };

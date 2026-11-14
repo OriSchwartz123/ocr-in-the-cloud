@@ -48,7 +48,7 @@ class ClientExpiredCredentialsAwsTest {
              var s3 = AwsClients.s3(settings, CredentialsSource.CREDENTIALS_FILE)) {
             ClientAws aws = new ClientAws(new Queues(sqs), new Storage(s3), new QueueNames(prefix), prefix,
                     settings.awsRegion());
-            status = new TaskRun(args, aws, UUID.randomUUID(), Sleeper.THREAD, err, RunLog.SLF4J).run();
+            status = new TaskRun(args, aws, TestEc2.neverLaunching(new dsp.ocr.common.FakeS3(), prefix), UUID.randomUUID(), Sleeper.THREAD, err, RunLog.SLF4J).run();
         }
         String message = errBytes.toString(StandardCharsets.UTF_8);
         System.out.println("ClientExpiredCredentialsAwsTest: status=" + status + System.lineSeparator() + message);

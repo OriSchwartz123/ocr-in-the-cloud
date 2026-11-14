@@ -198,6 +198,13 @@
                         </execution>
                     </executions>
                 </plugin>
+                <!-- Version only. The copy to dist/ is an execution of the three runnable modules: an execution here would also
+                     apply to "common", since this plugin is part of every default lifecycle. -->
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-resources-plugin</artifactId>
+                    <version>3.4.0</version>
+                </plugin>
             </plugins>
         </pluginManagement>
     </build>
