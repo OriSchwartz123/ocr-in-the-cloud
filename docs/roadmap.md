@@ -127,7 +127,7 @@ Every change writes its requirements into these specs (`openspec/specs/<capabili
 
 ## 10. scaling-and-lifecycle
 
-- Includes: scale-down with hysteresis; manager shutdown with no clients; `terminate` via tags: the client tags every manager instance as "marked for shutdown", and the manager reacts to the tag and to the `terminate` message (0008); the client already sends the message from item 5 (`client-aws-wiring`); recovery from a manager crash; a worker that terminates itself; the client's safety net.
+- Includes: scale-down with hysteresis; manager shutdown with no clients; `terminate` via tags: the client tags every manager instance as "marked for shutdown", and the manager reacts to the tag and to the `terminate` message (0008); the client already sends the message from item 5 (`client-aws-wiring`); recovery from a manager crash; the worker's watch on its manager's heartbeat: if the heartbeat is dead, the worker deletes its manager's worker queue and results queue and terminates itself at once, without finishing its work (0008; not built in `worker-loop`, which only stops the worker when its queues disappear); the client's safety net.
 - Depends on decisions: 0003, 0008.
 - Adds to capabilities: `instance-management` (scale-down), `lifecycle-and-cleanup`.
 - Close first:

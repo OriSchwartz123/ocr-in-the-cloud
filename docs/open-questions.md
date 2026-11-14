@@ -12,6 +12,7 @@ Questions that are still open. A change in OpenSpec states which item here it cl
 - A limit on the number of queues in the account.
 - How quickly a tag update becomes visible to everyone.
 - The error code that SQS and S3 return for expired credentials (expected: `ExpiredToken`), so that the client can recognize it (0020). Moved from `sqs-s3-plumbing` (task 8.3) to `client-aws-wiring` (`docs/roadmap.md`, item 5): the check could not be done, because the credentials of the profile `expired-check` were still valid.
+  - Checked again on 2026-11-14, after `worker-loop`: `ExpiredCredentialsAwsTest` with `AWS_PROFILE=expired-check` still got valid answers from SQS (`ListQueues`) and S3 (`ListBuckets`). Task 11.2 of `client-aws-wiring` is moved here, and the procedure stays that of its text: run `ExpiredCredentialsAwsTest` first (read-only), and `ClientExpiredCredentialsAwsTest` only once the first shows an error, because with valid credentials the second creates a bucket and queues. Record the codes in `docs/experiments/aws-environment-test.md`, update `AwsErrors.EXPIRED_CREDENTIALS_CODES` and 0020 if the code is not `ExpiredToken`, and then ask the student to delete the profile `expired-check` from the credentials file. The profile stays in the file until then.
 
 ## Manager
 
