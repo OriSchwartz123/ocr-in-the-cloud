@@ -30,6 +30,7 @@
 - If a test against AWS fails, stop and show the error. Do not fix it on your own.
 - When something is not covered by a decision, record it as an open question with the options and their pros and cons, and wait for the student's answer (see "Rules for decisions").
 - Committing: first scan the changes for credentials (see "Safety"). Then stage only the changed files, each by its name, never `git add -A` or `git add .`. Then commit and push.
+- Edit files with the editing tools, not with scripts that rewrite a whole file. If a script is used anyway, check afterwards that the file is not empty and that its diff contains only the planned change.
 - Before running a single module with `-pl`, first run `mvnw.cmd install`. Otherwise Maven uses an old version of `common` from `~/.m2`, and the build fails or tests an old version.
 - Exception: `spikes/` holds throwaway experiments that are not part of the product. They don't need an OpenSpec change. Each spike records its method and results in `docs/experiments/`, and any decision based on it is recorded in `docs/decisions/`.
 
