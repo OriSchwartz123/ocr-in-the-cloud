@@ -33,6 +33,7 @@ The manager launches one worker for every worker-files-n messages, m − k new w
 ### Which instance states are counted
 
 - An instance is counted in every state except `terminated`: `pending`, `running`, `shutting-down`, `stopping` and `stopped`. This holds for the count against the global instance cap and for k. "Running instances" in the decision above means these states.
+- An instance is one of the system's when it has the tag key `dsp-ocr:role` (0002, "The tags"), which every launch sets in its request (Q20 of the `ec2-deployment` proposal).
 
 ### The periodic check
 
@@ -54,6 +55,7 @@ The manager launches one worker for every worker-files-n messages, m − k new w
 
 - According to the Learner Lab Readme, running instances are stopped at the end of a session and restarted at the start of the next one, so a stopped instance will run again. Counting it keeps the cap true after the restart.
 - `pending` and `shutting-down` are counted, so the count never misses an instance that is about to run or still holds its place.
+- `dsp-ocr:role`: every instance of the system has it from its launch request, a manager and a worker alike, so one filter finds them all.
 
 ### The periodic check
 

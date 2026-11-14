@@ -48,15 +48,15 @@ Every launch request SHALL launch exactly one instance, and SHALL be made right 
 
 ### Requirement: The tags are in the launch request
 
-The tags that the launcher knows SHALL be set in the launch request itself, not by a later call (0002): on every instance `dsp-ocr:role` and `Name`, and on a worker also `dsp-ocr:manager-id` with the ID of the manager that launches it.
+The tags that the launcher knows SHALL be set in the launch request itself, not by a later call (0002): on every instance `dsp-ocr:role` and `Name`; on a worker also `dsp-ocr:manager-id` with the ID of the manager that launches it; on a manager also `dsp-ocr:status=starting`, `dsp-ocr:heartbeat` with the launch time by the client's clock, `dsp-ocr:capacity` and `dsp-ocr:clients=1` (0002, "A manager that is starting").
 
 #### Scenario: The tags of a worker
 - **WHEN** a manager with the manager ID `M` launches a worker
 - **THEN** the launch request has the tags `dsp-ocr:role=worker`, `dsp-ocr:manager-id=M` and `Name`, and no later call adds them
 
 #### Scenario: The tags of a manager
-- **WHEN** a client launches a manager
-- **THEN** the launch request has the tags `dsp-ocr:role=manager` and `Name`
+- **WHEN** a client run with manager-clients-n 2 launches a manager
+- **THEN** the launch request has the tags `dsp-ocr:role=manager`, `Name`, `dsp-ocr:status=starting`, a heartbeat time, `dsp-ocr:capacity=2` and `dsp-ocr:clients=1`
 
 ### Requirement: The user-data script
 
@@ -72,7 +72,11 @@ The user-data of every instance SHALL start exactly with `#!/bin/bash`, with not
 
 ### Requirement: After the process exits, the log is kept and the instance ends
 
-After the component's process exits, with any status, the user-data SHALL upload the process's log to S3 and then shut the instance down, so that it terminates (0008, 0024). This SHALL hold for a manager and for a worker.
+After the component's process exits, with any status, the user-data SHALL upload the process's log to `logs/<role>-<instance ID>.log` in the bucket, and then shut the instance down, so that it terminates, also when the upload failed (0008, 0024). This SHALL hold for a manager and for a worker.
+
+#### Scenario: The upload fails
+- **WHEN** the process of an instance exits, and the upload of its log fails
+- **THEN** the instance is still shut down, and becomes `terminated`
 
 #### Scenario: A worker whose queue was deleted
 - **WHEN** a worker on EC2 exits with status 1 because its worker queue no longer exists
@@ -92,7 +96,7 @@ The user-data of every instance SHALL contain only non-secret values: the settin
 
 ### Requirement: The system's instances are counted before every launch
 
-Before every launch, the launching component SHALL count the system's instances in EC2 in every state except `terminated`, `stopped` included, the client before it launches a manager and the manager before it launches a worker (0003). It SHALL NOT launch an instance that would make the count exceed the global instance cap.
+Before every launch, the launching component SHALL count the system's instances in EC2, those with the tag key `dsp-ocr:role`, in every state except `terminated`, `stopped` included, the client before it launches a manager and the manager before it launches a worker (0003). It SHALL NOT launch an instance that would make the count exceed the global instance cap.
 
 #### Scenario: The cap is full
 - **WHEN** the global instance cap is 9 and 9 of the system's instances are counted
@@ -112,7 +116,7 @@ Before every launch, the launching component SHALL count the system's instances 
 
 ### Requirement: An available manager
 
-A manager SHALL count as available to a client when its instance is running, its status tag is `active` and not `shutting-down`, its heartbeat is live, and its current number of clients is less than its capacity (0002).
+A manager SHALL count as available to a client when its instance is running, its status tag is `active` or `starting` and not `shutting-down`, its heartbeat is live, and its current number of clients is less than its capacity (0002).
 
 #### Scenario: A full manager
 - **WHEN** the only manager is running, `active`, with a live heartbeat, and its number of clients equals its capacity
@@ -124,23 +128,35 @@ A manager SHALL count as available to a client when its instance is running, its
 
 ### Requirement: The client judges the heartbeat by one read
 
-The client SHALL read the managers' tags once, and SHALL judge a manager's heartbeat live when its time is within the last 90 seconds by the clock of the client's computer (0002, "The client's check of the heartbeat").
+The client SHALL read the managers' tags once, and SHALL judge a manager's heartbeat live when its time is within the last 90 seconds by the clock of the client's computer, within the last 3 minutes for a manager in `starting`, or ahead of that clock (0002).
 
 #### Scenario: A recent heartbeat
 - **WHEN** a client reads a manager whose heartbeat time is 40 seconds before the client's clock
 - **THEN** its heartbeat is live, and the client reads the tags no second time
 
 #### Scenario: An old heartbeat
-- **WHEN** a client reads a manager whose heartbeat time is 120 seconds before the client's clock
+- **WHEN** a client reads an `active` manager whose heartbeat time is 120 seconds before the client's clock
 - **THEN** its heartbeat is not live, and the manager does not count as available
+
+#### Scenario: A manager that is starting
+- **WHEN** a client reads a manager in `starting` with capacity 2, 1 client, and a heartbeat time 120 seconds before the client's clock
+- **THEN** its heartbeat is live, the manager counts as available, and no manager is launched
+
+#### Scenario: A manager that never started
+- **WHEN** a client reads a manager in `starting` whose heartbeat time is 4 minutes before the client's clock
+- **THEN** its heartbeat is not live
+
+#### Scenario: A heartbeat ahead of the clock
+- **WHEN** a client reads a manager whose heartbeat time is 10 seconds after the client's clock
+- **THEN** its heartbeat is live
 
 ### Requirement: The manager tags its own instance
 
-At startup the manager SHALL tag its own instance with `dsp-ocr:manager-id` (its manager ID), `dsp-ocr:clients` (its current number of clients), `dsp-ocr:capacity` (manager-clients-n), `dsp-ocr:status=active`, and `dsp-ocr:heartbeat`, and SHALL keep the number of clients up to date (0002). The manager SHALL write only its own tag keys (0008).
+At startup the manager SHALL tag its own instance with `dsp-ocr:manager-id` (its manager ID), `dsp-ocr:clients` (its real number of clients), `dsp-ocr:capacity` (manager-clients-n), `dsp-ocr:status=active`, and `dsp-ocr:heartbeat`, overwriting what the launching client set, and SHALL keep the number of clients up to date (0002). The manager SHALL NOT write the "marked for shutdown" key (0008).
 
 #### Scenario: Tags after startup
-- **WHEN** a manager with `manager.clients.n=2` has started on EC2 and has no task
-- **THEN** its instance has `dsp-ocr:role=manager`, its manager ID, `dsp-ocr:clients=0`, `dsp-ocr:capacity=2`, `dsp-ocr:status=active` and a heartbeat time
+- **WHEN** a manager with `manager.clients.n=2`, launched as `starting` with `dsp-ocr:clients=1`, has started on EC2 and has no task
+- **THEN** its instance has `dsp-ocr:role=manager`, its manager ID, `dsp-ocr:clients=0`, `dsp-ocr:capacity=2`, `dsp-ocr:status=active` and a heartbeat time of its own clock
 
 #### Scenario: A task is received
 - **WHEN** that manager receives a new task
@@ -196,7 +212,7 @@ When launching a worker fails, the manager SHALL log the failure, go on with the
 
 ### Requirement: The worker's command line
 
-The manager SHALL launch each worker with the six settings, `ocr.tessdata` set to the folder of `eng.traineddata` in the machine image, and `queue.worker` and `queue.results` set to the URLs of its own worker queue and results queue (0001, 0011, 0014). The value of `ocr.tessdata` SHALL contain no `\` (0014).
+The manager SHALL launch each worker with the six settings, `ocr.tessdata=/opt/tessdata`, the folder of `eng.traineddata` in the machine image, and `queue.worker` and `queue.results` set to the URLs of its own worker queue and results queue (0001, 0011, 0014). The value of `ocr.tessdata` SHALL contain no `\` (0014).
 
 #### Scenario: The arguments of a worker
 - **WHEN** a manager launches a worker

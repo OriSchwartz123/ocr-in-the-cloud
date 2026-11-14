@@ -20,7 +20,7 @@ Tesseract needs the folder that contains `eng.traineddata`, which is not inside 
 
 ### The source and version of `eng.traineddata` in the cloud
 
-- The file is inside the machine image (0024), in a fixed folder, and that folder is the cloud value of `ocr.tessdata`. The folder's path is Q20 of the `ec2-deployment` proposal.
+- The file is inside the machine image (0024), in the folder `/opt/tessdata`, and that folder is the cloud value of `ocr.tessdata`.
 - The version is `tessdata`.
 
 ## Why

@@ -8,6 +8,10 @@
 
 The experiment (`docs/experiments/ocr-comparison.md`) found two kinds of download failure in the sample input file: `HTTP 404` (9 of 24 lines) and `ConnectException` (3 of 24 lines). Checked on 2026-11-13: the link that gave `ConnectException`, on `files.microscan.com`, fails because the host name does not exist in DNS ("DNS name does not exist"), not because a server refuses to answer. The Java `HttpClient` reports a host name that does not exist as a `ConnectException` whose cause is `UnresolvedAddressException`.
 
+### Measuring the size limits
+
+- The decision below says that the size limits are measured again in `ec2-deployment`, on the chosen instance type. A worker downloads an image over HTTP, so an image at a limit must be served from somewhere: a presigned S3 URL in an image task would carry a session token, a credential in a message (assignment p. 8). Raised in Q20 of the `ec2-deployment` proposal.
+
 ## Decision
 
 - The worker downloads the image with the Java `HttpClient`: a connect timeout of 15 seconds and a timeout of 30 seconds for the whole request, the values used in the experiment. It follows redirects, except from `https` to `http`.
@@ -34,6 +38,11 @@ The experiment (`docs/experiments/ocr-comparison.md`) found two kinds of downloa
 - An image in which OCR succeeds but finds no text is a success with an empty text, not an error.
 - The worker does not retry inside itself. The only retry is through SQS, as decided in 0007.
 
+### Measuring the size limits
+
+- The size limits are measured on the student's computer, with the test server of the worker's tests serving images at each limit. On EC2 only the time per image and the memory are measured, with the links of the sample input file.
+- This is a limitation: the limits are not measured on the instance type that runs the worker.
+
 ## Why
 
 - `HTTP 404`, invalid link, not an image, OCR failed: the same request gives the same answer every time, so another attempt is wasted. These are the examples of permanent errors in 0007.
@@ -47,6 +56,11 @@ The experiment (`docs/experiments/ocr-comparison.md`) found two kinds of downloa
 - Timeouts of 15 and 30 seconds: tested in the experiment on Windows and on Linux, with every successful download well within them.
 - No retry inside the worker: 0007 already defines the retry of a transient error through SQS. A second mechanism would add more to explain and would make the time per message harder to predict.
 
+### Measuring the size limits
+
+- The test server already serves any image a test gives it, with no credential and nothing public in AWS.
+- The memory of the worker with the sample's images is measured on EC2, so the measurement on the computer shows how much more an image at a limit takes.
+
 ## Options considered and rejected
 
 - Every `ConnectException` as transient, including a host that does not exist: simpler, but two unnecessary attempts per line, and the reason lost from the output.
@@ -55,9 +69,19 @@ The experiment (`docs/experiments/ocr-comparison.md`) found two kinds of downloa
 - Shorter timeouts, for example 5 and 20 seconds: a slow server would be released sooner, but these values were not tested.
 - Every 4xx as permanent, including 408 and 429: these two statuses mean that a later attempt may succeed.
 
+### Measuring the size limits
+
+- Public images on the internet near each limit: found by search, and they may disappear.
+- A public-read object in a bucket of the test: its public access block must be changed.
+- A presigned S3 URL in the image task: a credential in a message.
+
 ## Consequences
 
 - The classification is in one place in the worker's code, and every row in the lists above has a test.
 - A momentary DNS failure becomes an error in the output.
 - The size limits and the timeouts are constants in the code, not settings. Changing them requires a new build.
-- The `ec2-deployment` change measures the size limits again, on the chosen instance type, and may change them.
+- The `ec2-deployment` change measures the size limits again, and may change them; on the student's computer, not on the chosen instance type ("Measuring the size limits").
+
+### Measuring the size limits
+
+- The memory of an image at a limit on EC2 is known only by comparison: the memory on the computer at the limit, against the memory on the computer and on EC2 with the sample's images. The README states the limitation.

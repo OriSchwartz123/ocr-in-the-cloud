@@ -87,7 +87,9 @@ The run command uses one JAR (assignment p. 3), but the OCR dependencies belong 
 
 ### Uploading the JARs
 
-- Before it launches a manager, the client looks for `manager.jar` and `worker.jar` in the folder of its own JAR, and uploads each to the `jars` folder of the bucket if it is missing there or differs from the local file. Where the three JARs come to be in one folder is Q20 of the `ec2-deployment` proposal.
+- Before it launches a manager, the client looks for `manager.jar` and `worker.jar` in the folder of its own JAR, and uploads each to the `jars` folder of the bucket if it is missing there or differs from the local file.
+- The build copies the three JARs to the folder `dist/` at the root of the repository, which git ignores, and the client is run from there (`java -jar dist/local-app.jar …`), so the folder of its own JAR is `dist/`.
+- "Differs": the size and the MD5 of the local file against the size and the ETag of the object; an object uploaded in one part has the MD5 of its content as its ETag.
 
 ## Why
 
@@ -139,6 +141,8 @@ The run command uses one JAR (assignment p. 3), but the OCR dependencies belong 
 ### Uploading the JARs
 
 - No manual step to remember, and no AWS CLI needed: the client already has an S3 client. Uploading only what is missing or different keeps a normal run to a few calls.
+- `dist/`: one folder with the three files that a run needs, the same for the student and for the examiner; the folder of the client's own JAR works from any working directory.
+- Size and ETag: one `HeadObject` per JAR, with no download.
 
 ## Options considered and rejected
 
@@ -176,6 +180,9 @@ The run command uses one JAR (assignment p. 3), but the OCR dependencies belong 
 
 - A separate entry point in `local-app`, run by hand after each build: one more step that must be remembered.
 - The two JARs inside the `local-app` JAR: one file to hand over, but a larger JAR and a more complex build.
+- Copying the JARs by hand next to `local-app.jar`: a step to remember after every build.
+- A fixed `dist/` relative to the working directory: fails when the client is run from another folder.
+- Uploading on every run: about 30 MB on every run.
 
 ## Consequences
 
@@ -202,7 +209,7 @@ The run command uses one JAR (assignment p. 3), but the OCR dependencies belong 
 
 ### The SDK artifact `imds`
 
-- The list of SDK artifacts in `openspec/config.yaml` (ec2, s3, sqs) does not name `imds`; this subheading is the approval.
+- `openspec/config.yaml` lists `imds` with the other SDK artifacts, with a reference to this subheading.
 
 ### The EC2 client
 
@@ -210,4 +217,5 @@ The run command uses one JAR (assignment p. 3), but the OCR dependencies belong 
 
 ### Uploading the JARs
 
+- The run command of the client is `java -jar dist/local-app.jar …`, and the build's `dist/` must hold all three JARs.
 - A client run with new JARs uploads them, and the instances launched after that run the new versions. The rule of 0012 still holds: the cleanup script runs between versions, so that components of different versions never run together.

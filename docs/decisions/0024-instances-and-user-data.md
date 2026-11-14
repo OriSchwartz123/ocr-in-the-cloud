@@ -38,7 +38,8 @@
 
 ### The machine image
 
-- A new machine image, `ocr-base-v2`, from Ubuntu 26.04 LTS x86_64 (0009): Java 17, the AWS CLI, and `eng.traineddata` of `tessdata` (0014). The steps that build it are recorded in `docs/experiments/`, so that it can be built again.
+- A new machine image, `ocr-base-v2`, from Ubuntu 26.04 LTS x86_64 (0009): Java 17, the AWS CLI, `eng.traineddata` of `tessdata` in `/opt/tessdata` (0014), and the package `time` (for `/usr/bin/time -v` in the measurement).
+- It is built by hand in the console, from one instance, and every step is recorded in `docs/experiments/ocr-base-v2.md`, so that it can be built again.
 
 ### The CPU credit mode
 
@@ -47,12 +48,14 @@
 
 ### What user-data does after the process exits
 
-- After the process exits, with any status, user-data uploads the process's log to S3 and then runs `shutdown -h now`, which terminates the instance (0008). The same for a manager and a worker. The key of the log is Q20 of the `ec2-deployment` proposal.
+- After the process exits, with any status, user-data uploads the process's log to S3 and then runs `shutdown -h now`, which terminates the instance (0008). The same for a manager and a worker.
+- The key of the log is `logs/<role>-<instance ID>.log`; user-data reads the instance ID from the metadata service with `curl` (an IMDSv2 token, then the ID).
+- If the upload fails, user-data shuts the instance down anyway.
 
 ### The logs
 
 - The output of the process is written to `/var/log/dsp-ocr/<role>.log`, where the role is `manager` or `worker`.
-- The worker logs one info line per image, with the time it took.
+- The worker logs one info line per image, with the task ID, the line number, the outcome (success, permanent error or transient error), and the time in milliseconds of the download and of the OCR.
 
 ### Details of a launch
 
@@ -68,6 +71,8 @@
 ### The machine image
 
 - Only what the system needs: Tesseract from the repository is not used (0010), and a new image is not built on what an experiment left. Recorded steps make it explainable and repeatable.
+- By hand: it is built once, so a script would be one more program for a one-time step.
+- `time`: its `-v` prints the peak memory of the process when it exits, with nothing else running on the instance.
 
 ### The CPU credit mode
 
@@ -76,6 +81,8 @@
 ### What user-data does after the process exits
 
 - No idle paid instance, and an instance whose process died is not counted as a worker that does no work (0021, "Why"). The log is kept in S3, so the reason of the exit can still be read after the instance is gone.
+- The instance ID in the key: unique, and the same ID that the console and the tags show.
+- A failed upload does not keep the instance: losing one log is cheaper than an instance that holds a slot and is paid for.
 
 ### The logs
 
@@ -95,6 +102,7 @@
 ### The machine image
 
 - Keeping `ocr-base-v1`: it is there already, but it carries Tesseract from the repository, and whether it has the AWS CLI is not known.
+- A script that builds the image: repeatable, but for a step that is done once.
 
 ### The CPU credit mode
 
@@ -106,6 +114,8 @@
 - `shutdown -h now` with no upload: the log is lost with the instance.
 - Leaving the instance running: the log can be read, but the instance is paid for, and counted as a worker that does no work.
 - Starting the process again in a loop: a failure that will not change fails again.
+- A key with a time and a random part instead of the instance ID: no `curl`, but the log cannot be matched to its instance.
+- Retrying a failed upload before the shutdown: the instance stays longer, for a log that may not come.
 
 ## Consequences
 
@@ -120,7 +130,8 @@
 
 ### What user-data does after the process exits
 
-- One more folder in the bucket (0006), which the cleanup script must delete.
+- One more folder in the bucket, `logs/` (0006), which the cleanup script must delete.
+- A failed upload loses the log of that instance.
 - A process that hangs without exiting keeps its instance.
 
 ### The logs

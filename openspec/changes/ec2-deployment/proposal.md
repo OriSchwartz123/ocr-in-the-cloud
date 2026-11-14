@@ -10,9 +10,11 @@ Every component has run against the real SQS and S3, and all three together on o
 - The manager gets its instance ID from the metadata service and its launch time from `LaunchTime`, writes its own tags, and runs the heartbeat thread (0002, 0022); one scaling thread counts the system's instances, computes the target number of workers and launches target − k workers under both caps, every 30 seconds and when a new task was split (0003). Scale-down is not here (item 10). With a separate argument it runs locally, with none of this (0022).
 - Every instance is launched with `LabInstanceProfile`, its tags in the launch request, shutdown from inside set to terminate, standard credit mode for t3, from the new machine image `ocr-base-v2` (Java 17, the AWS CLI, `eng.traineddata` of `tessdata`), with user-data that starts exactly with `#!/bin/bash`, downloads the JAR with `aws s3 cp`, runs it with its arguments, and after the process exits uploads its log to S3 and shuts the instance down (0002, 0008, 0009, 0011, 0014, 0024). No credentials in user-data, ever (0011).
 - The worker logs one info line per image, with its time (0024).
+- The build copies the three JARs to `dist/`, and the client is run as `java -jar dist/local-app.jar …` (0009).
+- The client that launches a manager marks it `starting`, with a heartbeat, its capacity and 1 client, so that a second client does not launch another one while it boots (0002, "A manager that is starting").
 - With the new source of the launch time, a test on AWS that a `terminate` sent while the instance boots shuts the manager down (0008).
 - A check through the product that the credentials of `LabInstanceProfile` behave as the credentials file does, including `NoSuchKey` for a missing key in S3 (P4).
-- The measurements moved from `worker-loop` (its P1), on `micro` and `small` (P3): the time per image, and from it the final visibility timeout of the worker queue and its extension interval (0007); the memory of the worker process with its 2 OCR engines, against `nano` (0.5 GB) and `micro` (1 GB), and from it the number of processing threads (0021); the image size limits, 10 MB and 25 million pixels (0013); and from all of them the worker's instance type (0024). Each value that changes is recorded in its decision, with the measurement in `docs/experiments/`.
+- The measurements moved from `worker-loop` (its P1), on `micro` and `small` (P3): the time per image, and from it the final visibility timeout of the worker queue and its extension interval (0007); the memory of the worker process with its 2 OCR engines, against `nano` (0.5 GB) and `micro` (1 GB), and from it the number of processing threads (0021); the image size limits, 10 MB and 25 million pixels, measured on the student's computer with the test server, not on EC2 (0013, a limitation); and from all of them the worker's instance type (0024). Each value that changes is recorded in its decision, with the measurement in `docs/experiments/`.
 - A check of `barcodesoft.com` with `curl` from the student's computer (P5).
 
 ### Safety rules of this change (given by the student, no exceptions)
@@ -41,12 +43,15 @@ Every component has run against the real SQS and S3, and all three together on o
     - Q18, all approved: the EC2 client in 0009, one instance per call in 0003, `UnauthorizedOperation` in 0020, the rest in 0024.
     - Q19, the manager (b) and the client (a): 0022, "The manager on a local computer".
   - Process answers, recorded below: Q6 (c) as P1, Q7 (a) as P2, Q13 (b) as P3, Q16 (a) as P4, Q17 (b) as P5.
-- Two questions raised by the answers are still open: Q20 and Q21 below. Until they are answered, the parts of `design.md` and `tasks.md` that depend on them are marked, and apply cannot start (task 0.1).
+- The student's answers to Q20 and Q21, two questions that the answers to Q1–Q19 raised:
+  - Q21, the student's own option, with `dsp-ocr:capacity` and `dsp-ocr:clients=1` added: the launching client sets the manager `starting`, with a heartbeat of the launch time, and a starting manager has 3 minutes of grace. 0002, "A manager that is starting", with an exception recorded in 0008.
+  - Q20: `dist/`, from which the client is run (0009, "Uploading the JARs"); the size limits measured on the computer with the test server, and on EC2 only the time and the memory, a limitation (0013, "Measuring the size limits"); `environment=ec2|local`, default `ec2` (0022); `dsp-ocr:test-run` (P1); a failed log upload still shuts down, and the image built by hand (0024); `imds` in `openspec/config.yaml`. The rest as proposed: `/opt/tessdata` (0014); `logs/<role>-<instance ID>.log`, `time`, the fields of the line per image (0024); size and ETag (0009); the key `dsp-ocr:role` (0003); a heartbeat ahead of the client's clock is live (0002).
+- Nothing is open in this change.
 
 ### P1. The workers of a test are found by their manager's ID (Q6)
 
 - Context: a test launches the manager with the run's tag (rule 2), but the manager launches its workers.
-- Decision: the run's tag for the workers is their manager's ID. Every worker carries `dsp-ocr:manager-id` (0002, "The tags"); the test reads the manager ID of the manager it launched, and its leftovers check looks for both the run's tag and that manager ID, in both regions (rule 3).
+- Decision: every instance that a test launches has the tag `dsp-ocr:test-run=<run ID>` (rule 2; the key from Q20). The run's tag for the workers is their manager's ID. Every worker carries `dsp-ocr:manager-id` (0002, "The tags"); the test reads the manager ID of the manager it launched, and its leftovers check looks for both the run's tag and that manager ID, in both regions (rule 3).
 - Why: the manager ID is a new UUID for every manager (0001), so it is unique to the run, and no product code exists only for tests.
 - Options considered and rejected:
   - The manager copies a test tag from its own instance to its workers: product code that exists only for tests.
@@ -71,7 +76,8 @@ Every component has run against the real SQS and S3, and all three together on o
 - Options considered and rejected:
   - A spike in `spikes/` that uses the worker's OCR classes: no change to the product, but not the worker's own threads and downloads.
   - Reading the results by the console output or by SSH: SSH needs a key pair and an open port (0024 has neither).
-- Consequences: how the peak memory is read is Q20; the results go to `docs/experiments/ec2-measurement.md`.
+- Answered in Q20: the peak memory by `/usr/bin/time -v` around `java`, in the log of the instance (0024); on EC2 only the time per image and the memory, with the links of the sample; the size limits on the student's computer, with the test server of the worker's tests (0013, "Measuring the size limits").
+- Consequences: the results go to `docs/experiments/ec2-measurement.md`. The size limits are not measured on the instance type that runs the worker; this is a limitation, recorded in 0013.
 
 ### P4. `LabInstanceProfile` is checked through the product (Q16)
 
@@ -90,30 +96,6 @@ Every component has run against the real SQS and S3, and all three together on o
 - Options considered and rejected: deciding with no check.
 - Consequences: the question stays open in `docs/open-questions.md` until the decision.
 
-### Q20. Small details raised by the answers, each with a proposal to approve or change
-
-- The folder of `eng.traineddata` in `ocr-base-v2`, which is the cloud value of `ocr.tessdata` (0014): proposed `/opt/tessdata`.
-- The S3 key of a log uploaded after the process exits (0024): proposed `logs/<role>-<instance ID>.log`, with the instance ID read by user-data from the metadata service with `curl` (an IMDSv2 token, then the ID). Option: `logs/<role>-<time>-<random>.log`, with no `curl`.
-- The manager's local argument (0022, "The manager on a local computer"): proposed `runs.on=ec2` or `runs.on=local`, with `ec2` the default, so that user-data does not pass it, as with `credentials` (0009). Option: `local=true`.
-- Where the three JARs come to be in one folder (0009, "Uploading the JARs"): (a) the Maven build copies `manager.jar` and `worker.jar` next to `local-app.jar` in `local-app/target/`; (b) the build fills a folder `dist/` at the root of the repository with all three; (c) by hand.
-- How "differs" is checked before an upload (0009): proposed the size and the MD5 of the local file against the object's size and ETag (an upload in one part has the MD5 as its ETag). Option: upload on every run (about 30 MB).
-- Which tag makes an instance one of the system's, for the count (0003): proposed the key `dsp-ocr:role`.
-- A heartbeat time ahead of the client's clock (0002): proposed live.
-- How the peak memory is read in the measurement (P3): proposed `/usr/bin/time -v` around `java` in the measurement's user-data, whose "Maximum resident set size" is in the log when the worker exits; then `ocr-base-v2` also has the package `time`. Option: a loop in user-data that reads `VmHWM` from `/proc` every few seconds.
-- The worker's line per image (0024): proposed at info level, with the task ID, the line number, the outcome (success, permanent error, transient error), and the time in milliseconds of the download and of the OCR.
-- The key of the run's tag on the instances that a test launches (rule 2): proposed `dsp-ocr:test-run`.
-- A log upload that fails after the process exits (0024): proposed that user-data shuts the instance down anyway, so that it does not keep its slot; the log is then lost. Option: retry the upload a few times before the shutdown.
-- How `ocr-base-v2` is built (0024: "by recorded steps"): proposed by hand in the console, from one instance with the run's tag, each command recorded in `docs/experiments/ocr-base-v2.md`. Option: a script that builds it.
-- The images at the size limits in the measurement (P3): a worker downloads a link over HTTP, and a presigned S3 URL in an image task would carry a session token, a credential in a message, which the assignment forbids (assignment p. 8). Options: (a) public images on the internet near each limit, found and recorded; (b) a public-read object in a bucket of the test, which needs its public access block changed; (c) no image at the limits: the memory per pixel measured on the sample's images, and the limits checked against it by calculation.
-
-### Q21. A manager that has not yet written its heartbeat
-
-- Context: the client launches a manager with the tags it knows (`dsp-ocr:role`, `Name`, 0002); the manager writes its ID, clients, capacity, status and heartbeat only when its process starts, after the instance boots, downloads the JAR and starts Java. A client that reads the tags in that window finds no heartbeat, so by 0002 the manager is not available, and it launches another.
-- Options:
-  - (a) The launching client also sets `dsp-ocr:status=active`, `dsp-ocr:clients=0`, `dsp-ocr:capacity` and a heartbeat with its own clock in `RunInstances`; the manager overwrites them at startup. A manager that takes more than 90 seconds to start looks dead meanwhile. Two components write the same keys, against "each component writes only its own tag keys" (0008).
-  - (b) A manager instance with no heartbeat tag counts as available while it is `pending`, or for a fixed time after its `LaunchTime`, by the client's clock; its capacity is not known, so it is assumed free.
-  - (c) Leave it: a client in that window launches another manager, which 0015 allows, at the cost of an instance under the cap.
-
 ## Capabilities
 
 ### New Capabilities
@@ -127,14 +109,15 @@ Every component has run against the real SQS and S3, and all three together on o
 - `storage-layout`: the `jars` folder and its keys (0006, 0009, 0024).
 - `system-settings`: the command lines in user-data, with no `credentials` argument, and the manager's local argument (0009, 0011, 0014, 0022).
 - `worker`: one log line per image (0024).
+- `build-and-packaging`: the three JARs copied to `dist/` (0009).
 - After the measurement, the values that change go into `worker` and `message-protocol`.
 
 ## Impact
 
-- Code: `common` (an EC2 client, counting, launching, user-data, tags, EC2's access code), `local-app` (the check, the JAR upload and the launch in `TaskRun`), `manager` (instance ID and launch time, tags, heartbeat thread, scaling thread, the local argument), `worker` (the line per image; what the measurement or P5 changes).
+- Code: `common` (an EC2 client, counting, launching, user-data, tags, EC2's access code), `local-app` (the check, the JAR upload and the launch in `TaskRun`), `manager` (instance ID and launch time, tags, heartbeat thread, scaling thread, the local argument), `worker` (the line per image; what the measurement or P5 changes); the build (`dist/`) and `.gitignore`.
 - Dependencies: the SDK artifacts `ec2` and `imds`, version 2.57.0 from the BOM (0009).
 - AWS: EC2 for the first time, under the safety rules above; S3 (`jars/`, the logs), SQS as before; the machine image `ocr-base-v2` (0024).
-- Documents: `docs/decisions/` (0002, 0003, 0009, 0014, 0020, 0021, 0022, 0024), `docs/experiments/` (the image, the measurement, the checks on EC2, `barcodesoft.com`), `docs/open-questions.md`, `docs/roadmap.md`, `docs/architecture.md`.
+- Documents: `docs/decisions/` (0002, 0003, 0008, 0009, 0013, 0014, 0020, 0021, 0022, 0024), `openspec/config.yaml` (`imds`), `docs/experiments/` (the image, the measurement, the checks on EC2, `barcodesoft.com`), `docs/open-questions.md`, `docs/roadmap.md`, `docs/architecture.md`.
 
 ## Out of scope
 

@@ -118,7 +118,7 @@
 
 ### The manager on a local computer
 
-- The manager takes a separate argument that says that it runs on a local computer. With it, the manager writes no tags, runs no heartbeat thread and no scaling, and its launch time is the start of its process. Its name, its values and its default are Q20 of the `ec2-deployment` proposal.
+- The manager takes a separate argument, `environment=ec2` or `environment=local`, at most once, with `ec2` the default, so that user-data does not pass it. With `environment=local`, the manager writes no tags, runs no heartbeat thread and no scaling, and its launch time is the start of its process.
 - The client has no such switch: from `ec2-deployment` on, it always works with EC2.
 
 ## Why
@@ -179,6 +179,7 @@
 ### The manager on a local computer
 
 - One meaning per argument: `credentials` keeps choosing only the source of the credentials (0009), and a local run is said explicitly, not guessed.
+- `ec2` as the default: as with `credentials=instance`, the cloud needs nothing extra, and nothing in user-data can select a local run by mistake.
 - No switch in the client: its command line is the assignment's, and the examiner never runs it without EC2.
 
 ## Options considered and rejected

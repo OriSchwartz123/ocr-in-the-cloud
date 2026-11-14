@@ -10,10 +10,10 @@ On EC2 the manager SHALL get its instance ID from the instance metadata service,
 
 ### Requirement: The manager on a local computer
 
-With its local argument, the manager SHALL write no tags, run no heartbeat thread and no scaling thread, launch no instance, and take the start of its process as its launch time (0022, "The manager on a local computer").
+With `environment=local`, the manager SHALL write no tags, run no heartbeat thread and no scaling thread, launch no instance, and take the start of its process as its launch time (0022, "The manager on a local computer").
 
 #### Scenario: A local run
-- **WHEN** the manager starts with its local argument and `credentials=profile`
+- **WHEN** the manager starts with `environment=local` and `credentials=profile`
 - **THEN** it makes no call to EC2 and to the metadata service, and serves its tasks as before
 
 ## MODIFIED Requirements

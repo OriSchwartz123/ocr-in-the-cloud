@@ -8,7 +8,7 @@ Managers start up and shut down dynamically. The `terminate` in the assignment i
 
 ## Decision
 
-- `terminate` at the client: the client sends a `terminate` message to the shared input queue, and in addition tags all manager instances as "marked for shutdown". The manager never writes to the "marked for shutdown" tag key; the client is the only one that writes to it. Each component writes only its own tag keys, so updates do not overwrite each other.
+- `terminate` at the client: the client sends a `terminate` message to the shared input queue, and in addition tags all manager instances as "marked for shutdown". The manager never writes to the "marked for shutdown" tag key; the client is the only one that writes to it. Each component writes only its own tag keys, so updates do not overwrite each other. One exception: the client that launches a manager sets four of the manager's keys once, in the launch request, before the manager exists (0002, "A manager that is starting").
 - Manager shutdown. There are two kinds of shutdown: because of `terminate`, and because of no clients.
   - What triggers it:
     - Shutdown because of `terminate`:

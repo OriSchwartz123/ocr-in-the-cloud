@@ -3,7 +3,7 @@ schema: spec-driven
 # Hard constraints from the assignment text (Assignment 1: OCR in the Cloud, DSP, BGU).
 # These are requirements, not design choices. Design choices live in docs/decisions/.
 context: |
-  Java + Maven, AWS SDK for Java v2 (ec2, s3, sqs 2.57.0).
+  Java + Maven, AWS SDK for Java v2 (ec2, s3, sqs 2.57.0; and imds 2.57.0, approved in docs/decisions/0009, "The SDK artifact imds").
   Three roles: Local Application (non-cloud), Manager (EC2), Workers (EC2).
   Roles communicate ONLY through SQS and S3.
   CLI: java -jar <jar> inputFileName outputFileName manager-clients-n worker-files-n [terminate]

@@ -14,6 +14,10 @@ The client must check whether there is an available manager — active and servi
 
 - The decision above names what a manager tags, but not the keys or the values. 0003 counts "the system's" instances, 0001 allows the manager ID in a tag, and the cleanup script terminates "instances with the system's tags" (0008). The pattern in `code-examples/` tags an instance with `CreateTags` after `RunInstances`. Raised as Q5 in the `ec2-deployment` proposal.
 
+### A manager that is starting
+
+- A manager writes its tags only when its process starts, after the instance boots, downloads the JAR and starts Java. A client that reads the tags in that window would find no heartbeat, call the manager not available, and launch another one. Raised as Q21 in the `ec2-deployment` proposal.
+
 ## Decision
 
 - Each manager tags its own instance in EC2: manager role, current number of clients, capacity (manager-clients-n), status active or shutting-down, and a heartbeat timestamp.
@@ -24,10 +28,17 @@ The client must check whether there is an available manager — active and servi
 
 - A change of this decision, for the client only. The heartbeat value is the manager's clock time ("The tags" below). The client reads the tags once, and a manager's heartbeat is live if its time is within the last 90 seconds by the clock of the client's computer.
 - The workers still check liveness by a change of the value, with no comparison of clocks, as the decision above says (item 10 of `docs/roadmap.md`).
+- A heartbeat time ahead of the client's clock counts as live (Q20 of the `ec2-deployment` proposal).
+
+### A manager that is starting
+
+- The client that launches a manager writes, in the `RunInstances` request itself, `dsp-ocr:status=starting`, `dsp-ocr:heartbeat` with the time of the launch by its own clock, `dsp-ocr:capacity` with its manager-clients-n, and `dsp-ocr:clients=1`.
+- A manager in `starting` has a grace window of 3 minutes instead of 90 seconds: its heartbeat is live if its time is within the last 3 minutes. Otherwise the rule is the same: it is available if it is running and has free capacity.
+- When its process starts, the manager writes `dsp-ocr:status=active`, its real number of clients and its heartbeat, and from then on the usual rule applies.
 
 ### The tags
 
-- The keys: `dsp-ocr:role` (`manager` or `worker`); `dsp-ocr:manager-id` (on a manager its own ID, on a worker the ID of the manager that launched it); `dsp-ocr:clients`; `dsp-ocr:capacity`; `dsp-ocr:status` (`active` or `shutting-down`); `dsp-ocr:heartbeat`; and `Name`, for the console.
+- The keys: `dsp-ocr:role` (`manager` or `worker`); `dsp-ocr:manager-id` (on a manager its own ID, on a worker the ID of the manager that launched it); `dsp-ocr:clients`; `dsp-ocr:capacity`; `dsp-ocr:status` (`starting`, `active` or `shutting-down`; `starting` from "A manager that is starting"); `dsp-ocr:heartbeat`; and `Name`, for the console.
 - The heartbeat value is the time by the manager's clock.
 - The tags that the launcher knows are set in the `RunInstances` request itself (`TagSpecifications`), not by `CreateTags` after it. This differs from the pattern in `code-examples/`.
 
@@ -42,6 +53,14 @@ The client must check whether there is an available manager — active and servi
 - One read: a client does not wait at startup when a manager exists.
 - The price is a comparison between the clock of the client's computer and the clock of the manager's instance. Both are synchronized over the network, and 90 seconds, three heartbeat intervals, is a large margin against the difference between them.
 - The workers keep the check by change: they check again and again for as long as they run, so the check by change costs them no waiting, and they compare no clocks.
+- A time ahead of the client's clock: a heartbeat that was just written by a manager whose clock is a little ahead; it is within the margin.
+
+### A manager that is starting
+
+- No extra manager is launched while one is booting: a second client sees a live manager with the capacity of the first client.
+- `clients=1`: the launching client's own task is going to this manager. With 0 and a manager-clients-n of 1, a second client would see a free slot and join a manager that takes only the first task.
+- 3 minutes: the manager is still booting, which takes longer than the 90 seconds of a running manager.
+- The manager overwrites every one of these values with its own as soon as it starts, so a wrong guess of the client lasts only until then.
 
 ### The tags
 
@@ -65,6 +84,13 @@ The client must check whether there is an available manager — active and servi
 - One read with no check of the heartbeat: a manager whose instance runs while its process does not would be chosen, and found only by the client's safety net (item 10).
 - One more read after one interval, with one change enough: about 30 seconds of waiting at startup, and one interval with no change does not prove that a manager is dead.
 
+### A manager that is starting
+
+- The client writes `active` and a heartbeat at launch, with the usual 90 seconds: a manager that takes longer to start looks dead meanwhile.
+- A manager with no heartbeat counts as available while it is `pending`, or for a fixed time after its `LaunchTime`: its capacity and clients are not known.
+- Leaving it: every client in that window launches another manager, at the cost of an instance under the cap.
+- `clients=0` at launch: see Why.
+
 ### The tags
 
 - Keys with no prefix (`role`, `status`): could clash with tags that are not the system's.
@@ -80,6 +106,13 @@ The client must check whether there is an available manager — active and servi
 
 - "Not by comparison to the checker's clock" now holds for the workers only. A client whose computer clock is far off judges wrongly: a clock behind the manager's lets a dead manager look live for longer, and the client's task waits for the safety net (item 10); a clock ahead of it by more than about 90 seconds makes every manager look dead, so the client launches another manager, which 0015 allows, at the cost of an instance.
 
+### A manager that is starting
+
+- The status has a third value, `starting`.
+- An exception to "each component writes only its own tag keys" (0008): the launching client sets four of the manager's keys, once, in the launch request, before the manager exists. They never overwrite a value of the manager, since the manager writes after them.
+- A manager whose process never starts looks available for up to 3 minutes; a client in that window sends its task and waits for its safety net (item 10).
+- A manager that takes more than 3 minutes to start looks dead, and a client in that window launches another one.
+
 ### The tags
 
-- The launcher sets only the tags it knows; the manager writes the rest of its own tags at startup (its ID, which it generates then, 0001). Which tags a newly launched manager has before its first heartbeat, and how a client judges it, is Q21 of the `ec2-deployment` proposal.
+- The launcher sets the tags it knows; the manager writes the rest of its own tags at startup (its ID, which it generates then, 0001).
