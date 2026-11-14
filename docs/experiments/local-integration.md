@@ -42,7 +42,7 @@ I launched both clients from one command, and only client A started. Client A ra
 
 ## Observation, not a failure of the run: `barcodesoft.com`
 
-The two links of barcodesoft.com gave a transient error on every attempt, `ExecutionException: java.io.IOException: Stream N cancelled`, and ended after 3 receives as `failed after 3 attempts` (0007, 0013), in both runs of client A and in client B. The same text, "Stream N cancelled", is repeated with an odd N each time, which looks like an HTTP/2 stream that the server cancels. Whether the server refuses the worker's HTTP client, or the image is only unavailable, was not checked; it is not fixed here. Recorded as a question for the student (see `docs/open-questions.md`).
+The two links of barcodesoft.com gave a transient error on every attempt, `ExecutionException: java.io.IOException: Stream N cancelled`, and ended after 3 receives as `failed after 3 attempts` (0007, 0013), in both runs of client A and in client B. "Stream N cancelled" is an HTTP/2 error, with an odd N each time (the client's streams of one connection): the server cancels the stream. Why was not checked, and it is not fixed here. Recorded as a question for the student, with the option of setting the worker's `HttpClient` to HTTP/1.1 (see `docs/open-questions.md`).
 
 ## After the run (task 3.6)
 
@@ -53,4 +53,8 @@ Made at 15:36:10, more than 60 seconds after the manager's end, by the same read
 
 ## The comparison with `samples/output-example.html`
 
-By the student, in a browser: not done yet.
+By the student, in a browser, of `out/local-integration.html` with `samples/output-example.html`: the structure matches the sample: the image and under it the text, line breaks as `<br>`, and an error line with the link and the description only. The OCR is good on the first OCR-A image, with small errors that are expected, and confused on the font-comparison image, which is dense. That is a limit of Tesseract, not a bug of the system.
+
+## What is left in AWS, and the student's answer (task 4.5)
+
+`dsp-ocr-input` and the bucket stay, empty. The student decided not to delete them: the bucket will hold the JARs in `ec2-deployment`, and the client creates the shared input queue whenever it is missing. The cleanup script (item 11) will delete both when it is built. No component and no task deletes them until then.
