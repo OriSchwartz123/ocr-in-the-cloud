@@ -48,7 +48,7 @@ Safety rules, in every task that launches an instance (proposal.md, rules 1–4)
 
 ## 6. The machine image (design D10)
 
-- [ ] 6.1 **[AWS] [EC2]** Build `ocr-base-v2` by hand (0024), from one instance with `dsp-ocr:test-run`, terminated at the end. Verify: the checks of design D10 on the instance; the image is `available` in the region of the settings; the steps recorded in `docs/experiments/ocr-base-v2.md`; the student updates `ami.id` in `config/app.properties`; the leftovers check of both regions passes.
+- [x] 6.1 **[AWS] [EC2]** Build `ocr-base-v2` by hand (0024), from one instance with `dsp-ocr:test-run`, terminated at the end. Verify: the checks of design D10 on the instance; the image is `available` in the region of the settings; the steps recorded in `docs/experiments/ocr-base-v2.md`; the student updates `ami.id` in `config/app.properties`; the leftovers check of both regions passes.
 
 ## 7. On EC2 (design D9, D12)
 
