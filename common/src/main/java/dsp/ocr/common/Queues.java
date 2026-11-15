@@ -127,6 +127,27 @@ public final class Queues {
     }
 
     /**
+     * Deletes a queue; a queue that no longer exists is not an error (the cleanup script, 0008: a manager or a worker may
+     * delete its own queue between the listing and the delete). Any other SDK exception reaches the caller.
+     */
+    public void deleteQueueIfExists(String queueUrl) {
+        try {
+            deleteQueue(queueUrl);
+        } catch (QueueDoesNotExistException e) {
+            // already gone
+        }
+    }
+
+    /**
+     * The URLs of every queue whose name starts with the prefix, in the region of the client, through the paginator
+     * (a page holds at most 1,000 URLs). The cleanup script finds the system's queues with it (0001, 0008).
+     */
+    public java.util.List<String> urlsWithPrefix(String prefix) {
+        return sqs.listQueuesPaginator(r -> r.queueNamePrefix(prefix)).stream()
+                .flatMap(page -> page.queueUrls().stream()).toList();
+    }
+
+    /**
      * The one receive method of every consumer (0007, 0012): one long poll of 20 seconds for one message.
      * Returns empty if no message arrived, or if the message failed to decode as one of the given types; such a message
      * is logged and deleted here, whatever its receive count. The result has the receive count and the send time (0008). The check of the receive count against 3 is the worker's.

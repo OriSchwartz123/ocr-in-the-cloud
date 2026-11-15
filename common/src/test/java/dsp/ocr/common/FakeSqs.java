@@ -72,6 +72,8 @@ public final class FakeSqs implements SqsClient {
     private final Map<String, Integer> skips = new HashMap<>();
     private final List<Consumer<SendMessageRequest>> afterSendHooks = new ArrayList<>();
     private final List<Consumer<ReceiveMessageRequest>> beforeReceiveHooks = new ArrayList<>();
+    private int staleListings;
+    private final Map<String, Integer> stale = new HashMap<>();
     public final List<CreateQueueRequest> createRequests = new ArrayList<>();
     public final List<SendMessageRequest> sendRequests = new ArrayList<>();
     public final List<ReceiveMessageRequest> receiveRequests = new ArrayList<>();
@@ -85,6 +87,11 @@ public final class FakeSqs implements SqsClient {
     }
 
     /** The clock that gives the send time of every message sent from now on (what SQS returns as SentTimestamp). */
+    /** As SQS: a queue that is deleted is still listed by the next {@code listings} calls of listQueues (cleanup-script, D6). */
+    public synchronized void keepListingDeletedQueues(int listings) {
+        this.staleListings = listings;
+    }
+
     public synchronized void setClock(Clock clock) {
         this.clock = clock;
     }
@@ -177,6 +184,9 @@ public final class FakeSqs implements SqsClient {
         maybeFail("deleteQueue");
         queue(request.queueUrl());
         queues.remove(request.queueUrl());
+        if (staleListings > 0) {
+            stale.put(request.queueUrl(), staleListings);
+        }
         return DeleteQueueResponse.builder().build();
     }
 
@@ -278,8 +288,17 @@ public final class FakeSqs implements SqsClient {
     public synchronized ListQueuesResponse listQueues(ListQueuesRequest request) {
         maybeFail("listQueues");
         String prefix = request.queueNamePrefix() == null ? "" : request.queueNamePrefix();
-        List<String> urls = queues.keySet().stream()
-                .filter(u -> u.substring(URL_PREFIX.length()).startsWith(prefix)).toList();
+        List<String> urls = new ArrayList<>(queues.keySet().stream()
+                .filter(u -> u.substring(URL_PREFIX.length()).startsWith(prefix)).toList());
+        for (var entry : new HashMap<>(stale).entrySet()) {
+            if (entry.getKey().substring(URL_PREFIX.length()).startsWith(prefix)) {
+                urls.add(entry.getKey());
+                stale.put(entry.getKey(), entry.getValue() - 1);
+                if (entry.getValue() - 1 <= 0) {
+                    stale.remove(entry.getKey());
+                }
+            }
+        }
         return ListQueuesResponse.builder().queueUrls(urls).build();
     }
 

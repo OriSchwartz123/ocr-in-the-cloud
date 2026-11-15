@@ -1,0 +1,14 @@
+2026-11-15 13:25:20.558 [main] INFO dsp.ocr.worker.Worker - settings: Settings[awsRegion=us-east-1, s3Bucket=dsp-ocr-orischwartz123-7k2m, amiId=ami-0247297c5341a7583, managerInstanceType=t3.small, workerInstanceType=t3.small, instancesGlobalCap=9], ocr.tessdata: /opt/tessdata, credentials: INSTANCE_PROFILE
+2026-11-15 13:25:23.116 [main] INFO dsp.ocr.worker.Worker - 2 OCR engines initialized
+2026-11-15 13:25:23.544 [main] INFO dsp.ocr.worker.Worker - worker started: 2 processing threads, worker queue https://sqs.us-east-1.amazonaws.com/316434618360/dsp-ocr-worker-2f8ded6f-f703-4f0c-8a9b-b36de4988bca
+2026-11-15 13:25:26.246 [processing-2] INFO dsp.ocr.worker.Worker - image 7d54ca86-6302-40fc-b502-07a607685498 line 14: success, download 425 ms, ocr 1357 ms
+2026-11-15 13:25:26.246 [processing-1] INFO dsp.ocr.worker.Worker - image 7d54ca86-6302-40fc-b502-07a607685498 line 7: success, download 420 ms, ocr 1357 ms
+2026-11-15 13:25:26.928 [processing-1] WARN dsp.ocr.worker.Worker - image http://www.barcodesoft.com/barcode-image/ocrbrep.png ended with PermanentError[description=HTTP 404]
+2026-11-15 13:25:26.928 [processing-1] INFO dsp.ocr.worker.Worker - image 7d54ca86-6302-40fc-b502-07a607685498 line 5: permanent error, download 326 ms, no ocr
+2026-11-15 13:25:27.083 [processing-1] WARN dsp.ocr.worker.Worker - image http://www.barcodesoft.com/barcode-image/ocramapping.jpg ended with PermanentError[description=HTTP 404]
+2026-11-15 13:25:27.084 [processing-1] INFO dsp.ocr.worker.Worker - image 7d54ca86-6302-40fc-b502-07a607685498 line 24: permanent error, download 113 ms, no ocr
+2026-11-15 13:25:27.328 [processing-2] INFO dsp.ocr.worker.Worker - image 7d54ca86-6302-40fc-b502-07a607685498 line 22: success, download 551 ms, ocr 168 ms
+2026-11-15 13:25:27.965 [processing-1] INFO dsp.ocr.worker.Worker - image 7d54ca86-6302-40fc-b502-07a607685498 line 16: success, download 40 ms, ocr 768 ms
+2026-11-15 13:25:38.418 [main] ERROR dsp.ocr.worker.Worker - the worker stops: the worker queue or the results queue does not exist: the queues of its manager are gone
+2026-11-15 13:25:38.418 [processing-1] ERROR dsp.ocr.worker.Worker - stopping: the worker queue or the results queue does not exist: the queues of its manager are gone (the receive failed)
+2026-11-15 13:25:38.418 [processing-2] ERROR dsp.ocr.worker.Worker - stopping: the worker queue or the results queue does not exist: the queues of its manager are gone (the receive failed)

@@ -1,0 +1,15 @@
+2026-11-15 13:24:51.582 [main] INFO dsp.ocr.manager.Manager - settings: Settings[awsRegion=us-east-1, s3Bucket=dsp-ocr-orischwartz123-7k2m, amiId=ami-0247297c5341a7583, managerInstanceType=t3.small, workerInstanceType=t3.small, instancesGlobalCap=9], credentials: INSTANCE_PROFILE, manager.clients.n: 1, worker.files.n: 5
+2026-11-15 13:24:56.341 [main] INFO dsp.ocr.manager.Manager - manager 2f8ded6f-f703-4f0c-8a9b-b36de4988bca started at 2026-11-15T13:24:32Z on the instance i-01d5273a29b44fbe8: shared input queue https://sqs.us-east-1.amazonaws.com/316434618360/dsp-ocr-input, worker queue https://sqs.us-east-1.amazonaws.com/316434618360/dsp-ocr-worker-2f8ded6f-f703-4f0c-8a9b-b36de4988bca, results queue https://sqs.us-east-1.amazonaws.com/316434618360/dsp-ocr-results-2f8ded6f-f703-4f0c-8a9b-b36de4988bca, manager-clients-n 1, worker-files-n 5
+2026-11-15 13:24:56.847 [task-actor-1] INFO dsp.ocr.manager.Manager - task 7d54ca86-6302-40fc-b502-07a607685498 started: 24 image task(s) to send, 0 line(s) that are not valid UTF-8
+2026-11-15 13:24:57.536 [periodic-scaling] INFO dsp.ocr.manager.Manager - scaling: 24 message(s), m=5, k=0, free places=8, target=5: launching 5 worker(s)
+2026-11-15 13:24:59.055 [periodic-scaling] INFO dsp.ocr.manager.Manager - scaling: launched the worker i-0fe6faed7105bc88f
+2026-11-15 13:25:00.725 [periodic-scaling] INFO dsp.ocr.manager.Manager - scaling: launched the worker i-0e54d0f2466de10c4
+2026-11-15 13:25:02.275 [periodic-scaling] INFO dsp.ocr.manager.Manager - scaling: launched the worker i-0b87745b0e8e1b51a
+2026-11-15 13:25:03.850 [periodic-scaling] INFO dsp.ocr.manager.Manager - scaling: launched the worker i-0ecaf6e42fae478f0
+2026-11-15 13:25:05.452 [periodic-scaling] INFO dsp.ocr.manager.Manager - scaling: launched the worker i-0495fa219741c774d
+2026-11-15 13:25:28.556 [task-actor-1] INFO dsp.ocr.manager.Manager - task 7d54ca86-6302-40fc-b502-07a607685498 finished
+2026-11-15 13:25:32.390 [main] INFO dsp.ocr.manager.Manager - the manager shuts down (a terminate message of client 7d54ca86-6302-40fc-b502-07a607685498 was sent at 2026-11-15T13:25:32.380Z, after the launch at 2026-11-15T13:24:32Z): it receives no new task and waits for the tasks it has
+2026-11-15 13:25:33.299 [main] INFO dsp.ocr.manager.Manager - the manager terminated its 5 worker(s): [i-0fe6faed7105bc88f, i-0e54d0f2466de10c4, i-0ecaf6e42fae478f0, i-0495fa219741c774d, i-0b87745b0e8e1b51a]
+2026-11-15 13:25:33.300 [main] INFO dsp.ocr.manager.Manager - every result of every task has arrived and the workers are terminated: the summary files and the done messages are sent now
+2026-11-15 13:25:38.300 [main] INFO dsp.ocr.manager.Manager - thread results did not end; it is left to the end of the process
+2026-11-15 13:25:38.414 [main] INFO dsp.ocr.manager.Manager - the manager has shut down

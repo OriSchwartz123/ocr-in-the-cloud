@@ -178,4 +178,16 @@ class QueuesAwsTest {
         assertTrue(Duration.between(first.sentTime(), later.sentTime()).toMillis() >= 1_000,
                 "the times differ by about the 1.1 seconds between the two sends");
     }
+
+    /** cleanup-script, 1.3: the listing by prefix finds the run's queues, and a delete of a queue that is gone is not an error. */
+    @Test
+    void urlsWithPrefixFindsTheRunsQueuesAndDeleteQueueIfExistsIgnoresAQueueThatIsGone() {
+        String worker = run.createWorkerQueue();
+        String results = run.createResultsQueue();
+        java.util.List<String> found = queues.urlsWithPrefix(AwsTestRun.PREFIX + run.runId());
+        assertTrue(found.containsAll(java.util.List.of(worker, results)), "found: " + found);
+        assertEquals(2, found.size());
+        queues.deleteQueueIfExists(worker);
+        queues.deleteQueueIfExists(worker);   // SQS answers QueueDoesNotExist: no exception
+    }
 }

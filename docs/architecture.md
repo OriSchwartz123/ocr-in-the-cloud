@@ -140,10 +140,18 @@ Does not:
 
 ### Cleanup script
 
+A second main class of `local-app.jar`, `dsp.ocr.localapp.Cleanup [--yes]` (0008, "The cleanup script"). The core, `CleanupRun`, gets its clients and its scope from outside, so that the tests against AWS give it the names of their own run.
+
 Does:
-- Runs at the end of every session: terminates all instances with the system's tags, and deletes the system's queues and files (0008).
-- Is the only component that deletes the shared input queue (0001).
-- Deletes orphaned response queues by name prefix, and whatever remains in the bucket (0001, 0006).
+- Runs at the end of every session, and between versions (0008, 0012). Reads `config/app.properties` and the credentials file as the client does (0009).
+- Shows a preview of everything it is going to terminate or delete, in both regions, and changes nothing. Terminates and deletes only after `yes`, or with `--yes`; otherwise nothing is changed and the status is 1.
+- In this order (0008, D3): terminates every instance with the tag key `dsp-ocr:role`, `stopped` included, reading them again every 10 seconds until all are `terminated`, up to 5 minutes; then deletes every queue named `dsp-ocr-*` (it is the only component that deletes the shared input queue, 0001); then every object in the bucket and every bucket `dsp-ocr-test-*`; the bucket of the settings stays, empty (0006).
+- Goes on after a failed step, and ends with a report of what is left, in both regions; the status is 0 only if nothing is left and nothing failed, otherwise 1. A queue that SQS still lists after its deletion is looked at again for up to 90 seconds.
+
+Does not:
+- Call anything on machine images or snapshots, so `ocr-base-v2` is never deleted (0024).
+- Launch, start or stop an instance.
+- Stop on a failed step; only expired credentials stop it (0020).
 
 ### Shared module (`common`)
 

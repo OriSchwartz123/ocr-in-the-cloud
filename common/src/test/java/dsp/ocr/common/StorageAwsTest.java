@@ -88,4 +88,25 @@ class StorageAwsTest {
         assertEquals(List.of("tasks/IDx/line-0"), left);
         assertTrue(true);
     }
+
+    /** cleanup-script, 1.3: keys, bucketExists, bucketsWithPrefix and deleteAllObjects on the run's own bucket. */
+    @Test
+    void keysBucketsAndDeleteAllObjectsWorkOnTheRunsBucket() {
+        for (String key : List.of("tasks/t1/input.txt", "tasks/t1/texts/1.txt", "jars/manager.jar", "logs/worker-i-1.log", "stray.txt")) {
+            storage.uploadText(new S3Location(bucket, key), "x");
+        }
+        assertEquals(5, storage.keys(bucket, "").size());
+        assertEquals(2, storage.keys(bucket, "tasks/").size());
+        assertTrue(storage.bucketExists(bucket));
+        assertTrue(storage.bucketsWithPrefix(AwsTestRun.PREFIX + run.runId()).contains(bucket));
+        assertEquals(5, storage.deleteAllObjects(bucket));
+        assertTrue(storage.keys(bucket, "").isEmpty());
+        assertTrue(storage.bucketExists(bucket), "the bucket stays");
+    }
+
+    @Test
+    void aBucketThatDoesNotExistIsNotCreatedByBucketExists() {
+        assertEquals(false, storage.bucketExists(AwsTestRun.PREFIX + run.runId() + "-none"));
+        assertEquals(false, storage.bucketsWithPrefix(AwsTestRun.PREFIX + run.runId() + "-none").contains(AwsTestRun.PREFIX + run.runId() + "-none"));
+    }
 }

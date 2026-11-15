@@ -2,6 +2,7 @@ package dsp.ocr.common;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -11,6 +12,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -152,5 +154,68 @@ class StorageTest {
         s3.failNext("headObject", software.amazon.awssdk.core.exception.SdkClientException.create("no route"));
         assertThrows(software.amazon.awssdk.core.exception.SdkClientException.class,
                 () -> storage.head(new S3Location("b", "k")));
+    }
+
+    // ---- the cleanup script (0008)
+
+    @Test
+    void keysGivesEveryKeyUnderThePrefixAcrossPagesAndEveryKeyForTheEmptyPrefix() {
+        s3.setPageSize(2);
+        storage.createBucketIfMissing("b", "us-east-1");
+        for (String key : List.of("tasks/1/a", "tasks/1/b", "tasks/2/c", "jars/x", "logs/y")) {
+            s3.put("b", key, new byte[0]);
+        }
+        assertEquals(List.of("tasks/1/a", "tasks/1/b", "tasks/2/c"), storage.keys("b", "tasks/"));
+        assertEquals(5, storage.keys("b", "").size());
+    }
+
+    @Test
+    void bucketExistsIsFalseForABucketThatDoesNotExistAndCreatesNothing() {
+        assertFalse(storage.bucketExists("b"));
+        assertTrue(s3.createRequests.isEmpty());
+        storage.createBucketIfMissing("b", "us-east-1");
+        assertTrue(storage.bucketExists("b"));
+    }
+
+    @Test
+    void bucketsWithPrefixGivesOnlyTheBucketsWithThePrefix() {
+        storage.createBucketIfMissing("dsp-ocr-test-1", "us-east-1");
+        storage.createBucketIfMissing("dsp-ocr-test-2", "us-east-1");
+        storage.createBucketIfMissing("photos", "us-east-1");
+        assertEquals(List.of("dsp-ocr-test-1", "dsp-ocr-test-2"), storage.bucketsWithPrefix("dsp-ocr-test-").stream().sorted().toList());
+    }
+
+    @Test
+    void deleteBucketRemovesAnEmptyBucket() {
+        storage.createBucketIfMissing("b", "us-east-1");
+        storage.deleteBucket("b");
+        assertFalse(s3.bucketExists("b"));
+    }
+
+    @Test
+    void deleteAllObjectsDeletesEveryFolderAndARootKeyAndKeepsTheBucket() {
+        s3.setPageSize(2);
+        storage.createBucketIfMissing("b", "us-east-1");
+        for (String key : List.of("tasks/1/input.txt", "tasks/1/texts/1.txt", "jars/manager.jar", "jars/worker.jar",
+                "logs/worker-i-1.log", "stray.txt")) {
+            s3.put("b", key, new byte[0]);
+        }
+        assertEquals(6, storage.deleteAllObjects("b"));
+        assertTrue(s3.bucketExists("b"));
+        assertTrue(s3.keys("b").isEmpty());
+    }
+
+    @Test
+    void deleteAllObjectsOfAnEmptyBucketIsZero() {
+        storage.createBucketIfMissing("b", "us-east-1");
+        assertEquals(0, storage.deleteAllObjects("b"));
+    }
+
+    @Test
+    void deleteAllObjectsFailsWhenAKeyCannotBeDeleted() {
+        storage.createBucketIfMissing("b", "us-east-1");
+        s3.put("b", "tasks/1/a", new byte[0]);
+        s3.makeUndeletable("tasks/1/a");
+        assertThrows(IllegalStateException.class, () -> storage.deleteAllObjects("b"));
     }
 }

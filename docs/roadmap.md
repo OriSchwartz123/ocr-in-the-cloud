@@ -166,6 +166,8 @@ Every change writes its requirements into these specs (`openspec/specs/<capabili
 - Close first:
   - "What exactly the cleanup script does." (Infrastructure)
 - Closed by the answers to Q1–Q9 of the `cleanup-script` proposal, recorded in 0008 ("The cleanup script"), together with D3 (the order: instances, queues, files) and D5 (each check reads the instances again) of its design: a second main class in `local-app.jar`; a preview, deleted only after `yes` or `--yes`, and status 1 after a refusal; `jars/` and `logs/` deleted, the bucket kept empty; test buckets deleted and reported; both regions cleaned; up to 5 minutes for `terminated`; the other steps go on after a failed one, and status 1 at the end. The 60 seconds before `dsp-ocr-input` can be created again go into the README.
+- Closes "Verifying that no instance or file is left." (Testing and submission), at the student's request: the cleanup script's final report is the answer (status 0 only if nothing of the system is left, in both regions), together with the check of every instance after a run.
+- Status on 2026-11-15 (done): `Cleanup` and `CleanupRun` in `local-app` (a second main class of `local-app.jar`), with the shared code in `common` (`Queues.urlsWithPrefix`, `Queues.deleteQueueIfExists`, `Storage.keys`, `bucketExists`, `bucketsWithPrefix`, `deleteBucket`, `deleteAllObjects`); tested on the fakes and on AWS with the scope of a test run (4.1, 4.2), and once on the real system after a real run on the sample file (`docs/experiments/cleanup.md`, `docs/experiments/final-run.md`); the README and `docs/architecture.md` describe it.
 
 ## 12. readme-and-measurement
 

@@ -14,6 +14,18 @@ Distributed System Programming, BGU — due 22/11.
 java -jar dist/local-app.jar inputFileName outputFileName manager-clients-n worker-files-n [terminate]
 ```
 `mvnw.cmd clean verify` copies `local-app.jar`, `manager.jar` and `worker.jar` to `dist/`. Run the client from there: it uploads `manager.jar` and `worker.jar` from its own folder to S3 when it has to launch a manager (0009).
+### Cleanup script
+
+Run it at the end of every session, and between versions, before new JARs are uploaded (0008, 0012). It has no AWS CLI to depend on; it is a second main class of the same JAR, and reads `config/app.properties` and the credentials file as the client does:
+```
+java -cp dist/local-app.jar dsp.ocr.localapp.Cleanup [--yes]
+```
+- It first prints a preview of everything of the system that it is going to terminate or delete, in `us-east-1` and `us-west-2`, and changes nothing. It deletes only after you type `yes`, or at once with `--yes`. Any other answer deletes nothing and the status is 1.
+- It terminates (never stops) every instance with the tag `dsp-ocr:role` and waits up to 5 minutes until all are `terminated`; deletes every queue named `dsp-ocr-*`, including the shared input queue; deletes every object of the bucket (`tasks/`, `jars/`, `logs/`), and the buckets `dsp-ocr-test-*` that tests left. The bucket of `s3.bucket` stays, empty. It never touches a machine image, and never launches an instance.
+- At the end it lists what of the system is left, and exits with status 0 only if nothing is. Every other status is 1.
+- **Download the logs from `logs/` first** if you need them: the script deletes them (0024).
+- **Wait a minute before running a client again:** SQS does not allow a queue to be created with the name of a queue deleted in the last 60 seconds, so a client started sooner fails on `dsp-ocr-input`. The next client uploads the JARs again, about 107 MB.
+
 TODO: prerequisites, AWS Academy setup, how credentials are provided (without exposing them).
 
 ## How the system works

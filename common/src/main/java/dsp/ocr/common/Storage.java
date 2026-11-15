@@ -8,18 +8,22 @@ import java.util.List;
 import java.util.Optional;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.Bucket;
 import software.amazon.awssdk.services.s3.model.BucketAlreadyExistsException;
 import software.amazon.awssdk.services.s3.model.BucketAlreadyOwnedByYouException;
 import software.amazon.awssdk.services.s3.model.BucketLocationConstraint;
 import software.amazon.awssdk.services.s3.model.CreateBucketConfiguration;
 import software.amazon.awssdk.services.s3.model.CreateBucketRequest;
 import software.amazon.awssdk.services.s3.model.Delete;
+import software.amazon.awssdk.services.s3.model.DeleteBucketRequest;
+import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectsResponse;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadBucketRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
+import software.amazon.awssdk.services.s3.model.NoSuchBucketException;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.ObjectIdentifier;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
@@ -135,5 +139,62 @@ public final class Storage {
                         + " message=" + first.message());
             }
         }
+    }
+
+    /**
+     * Every key that starts with the prefix ({@code ""} for the whole bucket), through the paginator, in the order S3
+     * lists them. The cleanup script uses it to show and to delete what is in the bucket (0008).
+     */
+    public List<String> keys(String bucket, String prefix) {
+        List<String> keys = new ArrayList<>();
+        s3.listObjectsV2Paginator(ListObjectsV2Request.builder().bucket(bucket).prefix(prefix).build())
+                .forEach(page -> page.contents().forEach(object -> keys.add(object.key())));
+        return keys;
+    }
+
+    /** Whether the account has the bucket; it never creates it. A bucket that belongs to another account is an error. */
+    public boolean bucketExists(String bucket) {
+        try {
+            s3.headBucket(HeadBucketRequest.builder().bucket(bucket).build());
+            return true;
+        } catch (NoSuchBucketException e) {
+            return false;
+        }
+    }
+
+    /** The names of the account's buckets that start with the prefix (filtered here, whatever the SDK's own filter). */
+    public List<String> bucketsWithPrefix(String prefix) {
+        return s3.listBuckets().buckets().stream().map(Bucket::name).filter(name -> name.startsWith(prefix)).toList();
+    }
+
+    /** Deletes an empty bucket. A bucket with objects is an error from S3; the caller deletes the objects first. */
+    public void deleteBucket(String bucket) {
+        s3.deleteBucket(DeleteBucketRequest.builder().bucket(bucket).build());
+    }
+
+    /**
+     * Deletes every object of the bucket whatever its key: the folders found at the top level, one by one with
+     * {@link #deleteFolder}, and a key at the root of the bucket by itself. The bucket stays. Returns the number of
+     * objects it found. Used by the cleanup script (0008).
+     */
+    public int deleteAllObjects(String bucket) {
+        List<String> keys = keys(bucket, "");
+        java.util.Set<String> folders = new java.util.TreeSet<>();
+        List<String> rootKeys = new ArrayList<>();
+        for (String key : keys) {
+            int slash = key.indexOf('/');
+            if (slash < 0) {
+                rootKeys.add(key);
+            } else {
+                folders.add(key.substring(0, slash + 1));
+            }
+        }
+        for (String folder : folders) {
+            deleteFolder(bucket, folder);
+        }
+        for (String key : rootKeys) {
+            s3.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(key).build());
+        }
+        return keys.size();
     }
 }

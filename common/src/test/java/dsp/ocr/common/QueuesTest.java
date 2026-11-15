@@ -287,4 +287,35 @@ class QueuesTest {
         assertEquals(queues.createWorkerQueue("w"), queues.createWorkerQueue("w"));
         assertEquals(queues.createQueue("r"), queues.createQueue("r"));
     }
+
+    // ---- the cleanup script (0008): listing by prefix, and a delete that ignores a queue that is gone
+
+    @Test
+    void urlsWithPrefixGivesTheQueuesWithThePrefixAndNoOther() {
+        String input = queues.createQueue("dsp-ocr-input");
+        String response = queues.createQueue("dsp-ocr-response-x");
+        queues.createQueue("orders");
+        assertEquals(List.of(input, response), queues.urlsWithPrefix("dsp-ocr-").stream().sorted().toList());
+    }
+
+    @Test
+    void urlsWithPrefixOfNothingIsEmpty() {
+        queues.createQueue("orders");
+        assertTrue(queues.urlsWithPrefix("dsp-ocr-").isEmpty());
+    }
+
+    @Test
+    void deleteQueueIfExistsDeletesAndIgnoresAQueueThatIsGone() {
+        String url = queues.createQueue("dsp-ocr-input");
+        queues.deleteQueueIfExists(url);
+        assertFalse(sqs.queueExists(url));
+        queues.deleteQueueIfExists(url);   // already gone: no exception
+    }
+
+    @Test
+    void deleteQueueIfExistsStillThrowsOtherErrors() {
+        String url = queues.createQueue("dsp-ocr-input");
+        sqs.failNext("deleteQueue", AwsFailures.withCode("InternalError"));
+        assertThrows(RuntimeException.class, () -> queues.deleteQueueIfExists(url));
+    }
 }
