@@ -175,11 +175,11 @@ Every change writes its requirements into these specs (`openspec/specs/<capabili
   - "OCR library choice": what was tested, how, the results from Windows and from Linux, and why bytedeco was chosen (`docs/experiments/ocr-comparison.md`, 0010).
   - "AWS Academy environment check" (`docs/experiments/aws-environment-test.md`).
 - Demonstration of three managers in parallel (0015). The recipe:
-  - Run three clients at the same time, each with `manager-clients-n` = 1 and `worker-files-n` larger than the number of lines in its input file (for the sample file of 24 lines, for example 100).
+  - Run three clients at the same time, each with `manager-clients-n` = 1 and `worker-files-n` larger than the number of lines in its input file (for the sample file of 24 lines, for example 25; any n above 24 gives one worker per manager).
   - With `manager-clients-n` = 1, a manager that serves one client is full, so the second and the third client find no available manager and each launches its own (0002, 0004).
   - With n larger than the number of lines, m = ceil(lines / n) = 1, so each manager launches one worker: 3 managers and 3 workers, 6 instances under the global instance cap of 9 (0003).
   - Why a small n can prevent the third manager: the per-manager worker cap is the cap minus 3, 6 with a cap of 9, and it reserves a slot for only one more manager and one worker of its own (0003). With the sample file and n = 1, m = 24, so the first manager launches min(24, 6, free slots) = 6 workers: 7 instances. The second manager is the 8th instance and launches one worker into the last free slot: 9 instances. A third client that counts the running instances after that finds the cap full, reports that the system is full and exits (0003). Whether this happens depends on timing: if all three clients count the instances before the first manager has launched its workers, all three managers are launched (3 instances), and the first manager to compute its target can take all 6 free slots, which leaves the other two managers with no worker until it scales down (0003). With a large n the total stays at 6 whatever the timing, so the demonstration is repeatable.
 - Depends on decisions: 0010, 0015.
 - Adds to capabilities: none; documentation and measurement only.
 - Close first:
-  - "Measuring the run time on the sample file." (Testing and submission)
+  - "Measuring the run time on the sample file." (Testing and submission): closed by the run in `docs/experiments/final-run.md` (1 minute 45.3 seconds, n = 5), which the README's "Run details" reports.

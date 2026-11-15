@@ -22,6 +22,10 @@ The manager launches one worker for every worker-files-n messages, m − k new w
 
 - The decision above says "when, over a sustained period, more workers are running than required, shut down one worker, and leave a small margin", with no values, and does not say how a worker is shut down or which one. The scaling round runs every 30 seconds ("The periodic check"). A worker that is shut down stays `shutting-down` for a while, and k counts it ("Which instance states are counted"). Raised as Q1, Q2 and Q15 in the `scaling-and-lifecycle` proposal; the values were an open question (Parameters).
 
+### Two launchers that count at the same moment
+
+- Every launch counts the system's instances and then launches one ("One instance per launch call"), but the count and the launch are not atomic across processes. Two clients, a client and a manager, or the scaling threads of two managers can each count the same free slot and each launch into it, so the total can pass the cap by up to the number of launchers that count at that moment. The settings allow a cap of up to 19, and 20 instances deactivate the account (`docs/aws-academy-constraints.md`). Found while writing the README (item 12 of `docs/roadmap.md`); it was an open question (Instance management).
+
 ## Decision
 
 - The assignment's formula: m = ceil(number of messages in the manager's worker queue / n). Waiting messages and in-flight messages are counted together, from all of the manager's tasks.
@@ -52,6 +56,11 @@ The manager launches one worker for every worker-files-n messages, m − k new w
 - The values: a scaling round is "over" when k − target is greater than the margin, 1 worker. After 3 consecutive rounds that are over (about 90 seconds), one worker is shut down, and the count starts again; a round that is not over resets the count. With no message in the worker queue, target is 0, so an idle manager keeps 1 worker until it shuts down with no clients (0008). The threshold and the margin are one value.
 - How: the scaling thread terminates one of the manager's own workers with `TerminateInstances`, never `StopInstances`: a `stopped` worker if there is one, otherwise the one launched last. Its images in flight return by their visibility timeout (0007).
 - Which k: in the decision whether to scale down, k does not count a worker that is `shutting-down`. Everywhere else the rule of "Which instance states are counted" stays: the scale-up's k, and the count of the system's instances against the global instance cap (free slots), still count a `shutting-down` worker.
+
+### Two launchers that count at the same moment
+
+- No change to the code: the count and the launch stay as they are, and nothing serializes the launchers.
+- It is documented. The README's settings recommend a cap of 9, and explain that with a cap close to 19, two launchers that count at the same moment can pass 20 instances. The README's section on races between clients says that the assignment allows us to assume there are no such races (assignment p. 8).
 
 ## Why
 
@@ -84,6 +93,12 @@ The manager launches one worker for every worker-files-n messages, m − k new w
 - A `shutting-down` worker out of the scale-down's k: it is already ending, so counting it would make the manager look over again and shut a second worker down for nothing.
 - A `shutting-down` worker still counted against the cap: the instance still exists until it is `terminated`. Without it, the manager could launch a new worker into a slot that has not been freed yet, which is exactly what "Which instance states are counted" prevents.
 
+### Two launchers that count at the same moment
+
+- The assignment allows us to assume that there are no races between clients (assignment p. 8), the same assumption that 0001 uses for creating the shared input queue.
+- With the recommended cap of 9, the overshoot is at most the number of launchers that count at the same moment, far below 20; AWS Academy also shuts down instances beyond 9 in a region (`docs/aws-academy-constraints.md`).
+- The cap is a setting, so the risk is in the value, and the README tells whoever sets it.
+
 ## Options considered and rejected
 
 - m based on the new task only: a new task waits behind earlier tasks.
@@ -113,6 +128,12 @@ The manager launches one worker for every worker-files-n messages, m − k new w
 - One k for everything, as "Which instance states are counted" says: if a termination takes longer than 3 rounds, a second worker is shut down for nothing.
 - A `shutting-down` worker left out of the cap as well: a new worker could be launched before the old one's slot is free, past the cap.
 
+### Two launchers that count at the same moment
+
+- Lowering the highest allowed `instances.global.cap` (for example to 9 or 15): one change in `Settings`, but the assignment's 19 is no longer reachable, and the margin is an estimate of how many launchers count at once, not a proof.
+- A lock that every launcher takes before it counts (an S3 object with a conditional write, or a FIFO queue as a token): the cap holds exactly, but a new mechanism in every launcher, with its own failure cases (a holder that crashes), more to explain, and a late change before the submission.
+- Counting again after the launch and terminating the excess: the overshoot lasts seconds, but the momentary count still passes the cap, which is what deactivates the account.
+
 ## Consequences
 
 - The formula uses approximate SQS counters, and this is sufficient for this purpose.
@@ -136,3 +157,8 @@ The manager launches one worker for every worker-files-n messages, m − k new w
 - The scaling round keeps a count of the rounds that were over; only its one thread touches it.
 - Two values of k: one for the decision to scale down, without `shutting-down` workers; one for the scale-up and the cap, with them. A test proves that a `shutting-down` worker is not counted in the scale-down and still holds its slot against the cap, so no worker is launched into it.
 - A worker that is terminated from outside leaves its log up to its last 30 seconds (0024, "The log while the process runs").
+
+### Two launchers that count at the same moment
+
+- A cap close to 19 is safe only under the assumption of no races. The assumption of the assignment is about clients; a client and a manager, or two managers, can also count at the same moment, and nothing prevents it. With the cap of 9 this stays far below 20.
+- The cap can still be set to 19; the README is what warns against it.
