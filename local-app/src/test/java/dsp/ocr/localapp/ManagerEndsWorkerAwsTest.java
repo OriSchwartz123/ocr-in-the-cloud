@@ -129,7 +129,7 @@ class ManagerEndsWorkerAwsTest {
         }
     }
 
-    private static Throwable keep(Throwable first, Throwable later) {
+    static Throwable keep(Throwable first, Throwable later) {
         if (first == null) {
             return later;
         }
@@ -248,7 +248,7 @@ class ManagerEndsWorkerAwsTest {
 
     // ---- the comparison with the local run
 
-    private static void compareWithTheLocalRun(Path ec2Output, Path local) throws IOException {
+    static void compareWithTheLocalRun(Path ec2Output, Path local) throws IOException {
         List<String> a = paragraphs(Files.readString(local, StandardCharsets.UTF_8));
         List<String> b = paragraphs(Files.readString(ec2Output, StandardCharsets.UTF_8));
         say("the output: " + b.size() + " lines (the local run of local-integration: " + a.size() + ")");
@@ -295,7 +295,7 @@ class ManagerEndsWorkerAwsTest {
         return "?";
     }
 
-    private static Instant timeOfLine(String log, String contains) {
+    static Instant timeOfLine(String log, String contains) {
         for (String line : log.split("\n")) {
             if (line.contains(contains)) {
                 Instant t = parse(line);
@@ -318,16 +318,16 @@ class ManagerEndsWorkerAwsTest {
         return last;
     }
 
-    private static Instant parse(String line) {
+    static Instant parse(String line) {
         Matcher m = LOG_TIME.matcher(line);
         return m.find() ? LocalDateTime.parse(m.group(1).replace(' ', 'T')).toInstant(ZoneOffset.UTC) : null;
     }
 
-    private static String secondsBetween(Instant from, Instant to) {
+    static String secondsBetween(Instant from, Instant to) {
         return from == null || to == null ? "?" : Long.toString(Duration.between(from, to).toSeconds());
     }
 
-    private static String headOf(S3Client s3, Settings settings, String key) {
+    static String headOf(S3Client s3, Settings settings, String key) {
         try {
             var head = s3.headObject(r -> r.bucket(settings.s3Bucket()).key(key));
             return "size " + head.contentLength() + ", last modified " + head.lastModified();
@@ -336,7 +336,7 @@ class ManagerEndsWorkerAwsTest {
         }
     }
 
-    private static String readLog(Storage storage, Settings settings, String key) {
+    static String readLog(Storage storage, Settings settings, String key) {
         return new String(storage.readBytes(new S3Location(settings.s3Bucket(), key))
                 .orElseThrow(() -> new AssertionError("no log at " + key)), StandardCharsets.UTF_8);
     }
@@ -375,12 +375,12 @@ class ManagerEndsWorkerAwsTest {
         assertTrue(workerReason.contains("UserInitiatedShutdown"), "the worker was not ended by a call from outside: " + workerReason);
     }
 
-    private static String stateOf(Instances instances, String id) {
+    static String stateOf(Instances instances, String id) {
         return instances.withTag(Instances.ROLE, List.of(Instances.ROLE_MANAGER, Instances.ROLE_WORKER), true).stream()
                 .filter(i -> i.id().equals(id)).findFirst().map(Instances.Found::state).orElse("unknown");
     }
 
-    private static String reasonOf(Ec2Client ec2, String id) {
+    static String reasonOf(Ec2Client ec2, String id) {
         var instance = ec2.describeInstances(r -> r.instanceIds(id)).reservations().get(0).instances().get(0);
         String code = instance.stateReason() == null ? "(no state reason)" : instance.stateReason().code();
         return "StateReason=" + code + ", StateTransitionReason=" + instance.stateTransitionReason();
@@ -409,7 +409,7 @@ class ManagerEndsWorkerAwsTest {
         throw new AssertionError("not terminated after 400 seconds; terminate by hand: " + instances.system());
     }
 
-    private static void assertNothingNotTerminatedInBothRegions(Settings settings) {
+    static void assertNothingNotTerminatedInBothRegions(Settings settings) {
         for (String region : List.of("us-east-1", "us-west-2")) {
             Settings inRegion = new Settings(region, settings.s3Bucket(), settings.amiId(), settings.managerInstanceType(),
                     settings.workerInstanceType(), settings.instancesGlobalCap());
@@ -421,7 +421,7 @@ class ManagerEndsWorkerAwsTest {
         }
     }
 
-    private static void checkQueuesAndTasks(SqsClient sqs, S3Client s3, Settings settings) {
+    static void checkQueuesAndTasks(SqsClient sqs, S3Client s3, Settings settings) {
         List<String> left = new ArrayList<>();
         for (String prefix : List.of("dsp-ocr-worker-", "dsp-ocr-results-", "dsp-ocr-response-")) {
             left.addAll(sqs.listQueues(r -> r.queueNamePrefix(prefix)).queueUrls());
@@ -431,7 +431,7 @@ class ManagerEndsWorkerAwsTest {
         assertTrue(left.isEmpty(), "left after the run: " + left);
     }
 
-    private static List<String> keysUnder(S3Client s3, Settings settings, String prefix) {
+    static List<String> keysUnder(S3Client s3, Settings settings, String prefix) {
         return s3.listObjectsV2(ListObjectsV2Request.builder().bucket(settings.s3Bucket()).prefix(prefix).build())
                 .contents().stream().map(o -> o.key()).toList();
     }
