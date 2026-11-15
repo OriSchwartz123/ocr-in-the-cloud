@@ -213,3 +213,15 @@ When a manager's instance ends in the middle of a task, the task SHALL still be 
 #### Scenario: The manager's instance is terminated
 - **WHEN** the only manager's instance is terminated from outside while its task is active
 - **THEN** its workers delete its queues and end, the client launches a new manager, and the client receives a done message of that task
+
+### Requirement: A round that the shutdown cuts short is not a failure
+
+When a component closes one of its periodic threads (the manager's heartbeat or scaling thread, the worker's watch) while a round is running, the call that the interrupt aborts SHALL be logged as information that the round was cut short, and not as an error with a stack trace, and SHALL NOT stop the component (found in E4 of this change).
+
+#### Scenario: A scaling round in the middle of a call to EC2
+- **WHEN** the manager closes its scaling thread in its shutdown while a round is inside a call to EC2, and the call throws because of the interrupt
+- **THEN** the manager's log has an information line that the round was cut short, and no error line for it
+
+#### Scenario: A round that fails by itself
+- **WHEN** a round of a periodic thread that is not being closed throws
+- **THEN** the failure is logged as an error, as before

@@ -25,6 +25,8 @@ public final class PeriodicTask implements AutoCloseable {
     private final Log log;
     private final FailureStop stop;
     private final ScheduledExecutorService executor;
+    /** Set by {@link #close} before it interrupts: a round that fails after that was cut short, it did not fail by itself. */
+    private volatile boolean closing;
 
     /** {@code callName} names the calls of the round in the message of a stop, for example "EC2". */
     public PeriodicTask(String name, Duration interval, Runnable round, String callName, Log log, FailureStop stop) {
@@ -59,6 +61,12 @@ public final class PeriodicTask implements AutoCloseable {
         try {
             round.run();
         } catch (Throwable e) {
+            if (closing) {
+                // close() interrupts a round that is running, and an SDK call that it aborts throws: the manager is ending, so this
+                // is no failure and no stack trace in the log (found in E4 of scaling-and-lifecycle).
+                log.info(name + ": a round was cut short by the shutdown (" + e.getClass().getSimpleName() + ")");
+                return;
+            }
             if (stop.stopIfWillNotChange(e)) {
                 log.error("stopping: " + stop.reason() + " (" + name + " failed, a call to " + callName + ")");
                 return;
@@ -69,6 +77,7 @@ public final class PeriodicTask implements AutoCloseable {
 
     @Override
     public void close() {
+        closing = true;
         executor.shutdownNow();
         try {
             if (!executor.awaitTermination(CLOSE_WAIT.toMillis(), TimeUnit.MILLISECONDS)) {

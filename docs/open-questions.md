@@ -11,6 +11,9 @@ Questions that are still open. A change in OpenSpec states which item here it cl
 - The size limit of an SQS message.
 - A limit on the number of queues in the account.
 - How quickly a tag update becomes visible to everyone.
+- Why the shared input queue showed a task visible 6 seconds after the manager that held it was terminated from outside, when its visibility timeout (60 seconds from the last extension) had not passed (E3 of `scaling-and-lifecycle`, `docs/experiments/ec2-lifecycle.md`). The counters of SQS are approximate; not explained.
+- The worker's watch on its manager by three reads with no change of the heartbeat, while the manager's instance is still alive (for example a process that is killed or stuck). Tested on the fakes only: `TerminateInstances` ends the instance, which the watch sees at its first read.
+- A crash of a manager before it received its task: not tested on EC2.
 
 ## Local application
 

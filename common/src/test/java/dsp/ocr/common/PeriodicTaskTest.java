@@ -186,4 +186,40 @@ class PeriodicTaskTest {
         assertEquals(after, rounds.get());
         assertFalse(Thread.getAllStackTraces().keySet().stream().anyMatch(t -> t.getName().equals("periodic-test") && t.isAlive()));
     }
+
+    // ---- scaling-and-lifecycle, E4: a round that close() cuts short is not a failure
+
+    @Test
+    void aRoundThatCloseCutsShortIsLoggedAsInformationAndNotAsAnError() throws Exception {
+        java.util.concurrent.CountDownLatch inside = new java.util.concurrent.CountDownLatch(1);
+        task = new PeriodicTask("scaling", Duration.ofHours(1), () -> {
+            inside.countDown();
+            try {
+                Thread.sleep(60_000);          // a call to EC2 that the interrupt of close() aborts
+            } catch (InterruptedException e) {
+                throw new IllegalStateException("aborted by the interrupt", e);
+            }
+        }, "EC2", log, stop);
+        task.start();
+        task.runNow();
+        assertTrue(inside.await(10, TimeUnit.SECONDS));
+
+        task.close();
+
+        assertTrue(log.errors.isEmpty(), "no error: " + log.errors);
+        assertTrue(log.infos.stream().anyMatch(l -> l.contains("scaling") && l.contains("cut short")), log.infos.toString());
+        assertFalse(stop.isStopped());
+    }
+
+    @Test
+    void aRoundThatFailsWhileTheTaskIsNotClosingIsStillAnError() throws Exception {
+        AtomicInteger rounds = new AtomicInteger();
+        task = new PeriodicTask("scaling", Duration.ofMillis(10), () -> {
+            rounds.incrementAndGet();
+            throw new IllegalStateException("a real failure");
+        }, "EC2", log, stop);
+        task.start();
+        assertTrue(awaitCount(rounds, 1));
+        assertTrue(log.errors.stream().anyMatch(l -> l.contains("scaling") && l.contains("a round failed")), log.errors.toString());
+    }
 }
