@@ -88,6 +88,7 @@ Maps each Hebrew term used in the design discussions to the single English term 
 - זמן השליחה (של הודעה) → send time
 - השעון של AWS → the AWS clock
 - סגירה / נסגר / לסגור (של מנהל או עובד) → shutdown / shuts down / shut down
+- בעלייה (סטטוס בתג) → starting
 - בסגירה (סטטוס בתג) → shutting-down
 - לסגירה (סימון בתג) → marked for shutdown
 - כיבוי מבפנים → shutdown from inside (instance-initiated shutdown)
