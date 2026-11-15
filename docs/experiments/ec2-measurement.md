@@ -38,6 +38,63 @@ The memory after the engine is ready was 1,218 to 1,223 MB in every run: it is t
 - **The pixel limit is cheap, and the byte limit is not:** an image **at** 25 million pixels takes 0.3 s and 82 MB of native memory (the decoded image, about 3.4 bytes per pixel); a file just under 10 MB, with a lot of detail, takes **3.9 minutes** of OCR and **730 MB** on this computer, which has 24 CPUs. On a worker with 2 vCPUs (`micro`, `small`) it would be slower, and would pass the limit of 5 minutes per message (0021); and 730 MB is above `micro`'s 1 GB less the JVM and the second engine. A random-noise image is the worst case for OCR (it finds 38,548 "characters" in it), not a typical one; real images of 10 MB are more likely to be photographs, whose OCR cost depends on the amount of text-like detail, not on the file size. The two limits do not bound the cost of OCR: a file of 5 MB with the same detail would cost about the same.
 - The sample's images are far from every limit (the largest memory added by all of them together is 18 MB).
 
-## Part 2: on EC2 (tasks 8.2 and 8.3)
+## Part 2: on EC2 (tasks 8.2 and 8.3), in progress
 
-Not done. Planned: the real worker JAR on `t3.micro` and then `t3.small`, one instance at a time, under `/usr/bin/time -v`, in standard credit mode, with a worker queue and a results queue with the test's prefix filled with the image tasks of the sample's links (several rounds); the time per image from the line per image in the log, and the peak memory from `time -v`. Each measurement is run at least twice.
+Test: `local-app/src/test/java/dsp/ocr/localapp/WorkerMeasurementAwsTest.java`, run one instance at a time with `mvnw.cmd -Paws-tests verify -pl local-app -Dtest=WorkerMeasurementAwsTest -Dmeasure.type=<type> -Dmeasure.big=<true|false>`. One worker on one instance in standard credit mode, under `/usr/bin/time -v`, the real `worker.jar` of `dist/` (after the fix of task 9.2), with a worker queue and a results queue of the test's prefix and no manager. The queue holds 3 rounds of the sample's 24 links and, in every round, the image of 25 million pixels (5000x5000, 158,040 bytes); the run with `-Dmeasure.big=true` also holds the image just under 10 MB (the noise PNG of part 1), once. The two large images are uploaded to a private folder of the bucket (`measurement/<run>/`, deleted at the end); user-data downloads them with the instance profile and serves them on `127.0.0.1:8000` of the instance, so the links carry no credential (0013). The time per image is from the line per image of the worker's log, the memory from `time -v`. The student's plan: 2 runs on `t3.micro`, 2 on `t3.small`; the 10 MB image only in one run on `t3.small`.
+
+### `t3.micro` (2 runs, 2026-11-15)
+
+| | run 1 (`i-0def2d179560a608e`) | run 2 (`i-094be41658619b8eb`) |
+|---|---|---|
+| 75 tasks, launch to the last result | 193 s | 53 s |
+| wall clock of the worker process (`time -v`) | 2:49.33 | 0:29.15 |
+| mean download | 342 ms | 95 ms |
+| mean OCR (39 images with OCR) | 6,017 ms | 617 ms |
+| the image of 25 million pixels, three times: OCR | 10,801 / 9,603 / 10,485 ms | 951 / 1,017 / 967 ms |
+| peak memory (`Maximum resident set size`) | 322,200 KB (315 MB) | 334,240 KB (326 MB) |
+
+- Both runs: 75 of 75 results; the worker exited by itself after its queues were deleted (`Exit status: 1`, the stop of 0021), and the instance became `terminated` by itself.
+- **The two runs differ by about 10 times in time, with the same JAR, the same images and the same queue, and the memory is the same.** The download is slower too in run 1 (3.6 times), so it is not only the OCR but the whole JVM. Not explained: it looks like CPU that was not available to the instance in run 1 (a `t3.micro` has a baseline of 10% of a vCPU in standard mode), but nothing in the logs shows credits, so this is a guess. The two runs are a range, not one number.
+- The memory of a worker with 2 engines on the image of 25 million pixels is 315 to 326 MB, so it fits in a `micro` (1 GB), with no sign of memory pressure.
+
+### `t3.small`, with the 10 MB image (run 3): failed
+
+- Instance `i-0cbe76a6830cd57a2`, 2026-11-15, 76 tasks: 75 results came, and the 10 MB image (line 2000) never produced a result: the test stopped after 12 minutes with no result (939 s in all), and its `finally` terminated the instance. Nothing was left running (both regions checked).
+- **No worker log of this run exists:** user-data uploads the log only when the process exits, and the instance was ended from outside. So it cannot be said from this run whether the image was still being processed, was returned to the queue by the limit of 5 minutes per message (0021) and received again, or whether the worker died. What is known: it did not end within 12 minutes of the other 75 results. A `failed after 3 attempts` result would need three attempts of up to 5 minutes each.
+- What needs a change before another run is the test, not the product: it must upload the log while the worker runs (every 30 seconds), and delete `tasks/<task ID>/` (the texts of the measurement) at the end.
+
+### `t3.small`, without the 10 MB image (run 4, 2026-11-15)
+
+Instance `i-06343ca7d87c73d65`, the same 75 tasks as the `micro` runs, standard credit mode.
+
+| | `t3.small` |
+|---|---|
+| 75 tasks, launch to the last result | 65 s |
+| wall clock of the worker process (`time -v`) | 0:42.03 |
+| mean download | 117 ms |
+| mean OCR (39 images with OCR) | 1,450 ms |
+| the image of 25 million pixels, three times: OCR | 1,106 / 6,492 / 1,697 ms |
+| peak memory (`Maximum resident set size`) | 369,304 KB (361 MB) |
+
+- 75 of 75 results; the worker exited by itself after its queues were deleted, and the instance became `terminated` by itself.
+- The times of the same image differ inside one run too (the 25 million pixels: 1.1, 6.5 and 1.7 seconds on a `t3.small`; among the sample's images, some take 1 to 2 seconds in one round and 6 seconds in another). The student's rule, every time measurement at least twice, is not enough to give one number: the runs are a range.
+- Not verified in this run: the live upload of the log every 30 seconds (the worker ended normally, so user-data's last upload wrote the same key). It is verified only when an instance is ended from outside.
+- **The 10 MB image was not run again** (the student's decision): the one run (`t3.small`, run 3 above) is what is known about it.
+
+### What the four runs say (no decision here; the student decides in task 8.4)
+
+| | `t3.micro` run 1 | `t3.micro` run 2 | `t3.small` |
+|---|---|---|---|
+| mean OCR | 6,017 ms | 617 ms | 1,450 ms |
+| 25 million pixels, OCR | about 10 s | about 1 s | 1.1 to 6.5 s |
+| peak memory of the process | 315 MB | 326 MB | 361 MB |
+| launch to the last result of 75 tasks | 193 s | 53 s | 65 s |
+
+- **Memory:** 315 to 361 MB with 2 engines, 2 threads and the image of 25 million pixels, on both types: it fits a `t3.micro` (1 GB) with room. The memory does not choose the type. (The 10 MB image on the computer needed 730 MB more; it was not measured on EC2.)
+- **Time:** the run-to-run range on one type (10 times on `micro`) is larger than the difference between the types, so the measurement does not separate `micro` from `small`. A `t3.small` has the same 2 vCPUs as a `t3.micro` with twice the baseline (20% against 10% per vCPU) and twice the memory.
+- **Where the range may come from:** the credit mode (below); the logs do not show credits, so it is a hypothesis, not a finding. CloudWatch keeps `CPUCreditBalance` and `CPUCreditUsage` of an instance after it ends (5-minute resolution), which the student can read in the console for `i-0def2d179560a608e` (slow) and `i-094be41658619b8eb` (fast) to settle it.
+- For the decision of the credit mode (standard against unlimited), see "The CPU credit mode" in `docs/open-questions.md`.
+
+### Left in the bucket after these runs
+
+- After runs 1 to 3 there were `tasks/<task ID>/texts/*.txt`, 39 objects in each of three task folders: the worker uploads the texts of the successful images there, and the test did not delete them. The student approved the deletion; the three folders were deleted (39 + 39 + 39 objects, 0 left under `tasks/`), and the test now deletes `tasks/<task ID>/` and `measurement/<run>/` at the end of every run. After run 4: nothing under `tasks/`, no queue of the measurement, 0 instances that are not `terminated` in both regions, and `mvnw.cmd -Paws-leftovers verify` passed.
