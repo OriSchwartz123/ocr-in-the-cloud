@@ -165,6 +165,7 @@ Every change writes its requirements into these specs (`openspec/specs/<capabili
 - Adds to capabilities: `lifecycle-and-cleanup`.
 - Close first:
   - "What exactly the cleanup script does." (Infrastructure)
+- Closed by the answers to Q1–Q9 of the `cleanup-script` proposal, recorded in 0008 ("The cleanup script"), together with D3 (the order: instances, queues, files) and D5 (each check reads the instances again) of its design: a second main class in `local-app.jar`; a preview, deleted only after `yes` or `--yes`, and status 1 after a refusal; `jars/` and `logs/` deleted, the bucket kept empty; test buckets deleted and reported; both regions cleaned; up to 5 minutes for `terminated`; the other steps go on after a failed one, and status 1 at the end. The 60 seconds before `dsp-ocr-input` can be created again go into the README.
 
 ## 12. readme-and-measurement
 

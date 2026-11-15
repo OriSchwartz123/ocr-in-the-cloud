@@ -40,6 +40,11 @@ The subsections below were raised as Q4–Q9 and Q11–Q13 in the `scaling-and-l
 
 - 0020 decides how the `terminate` message is sent at the end whatever failed, and not after expired credentials. The marking is the second half of `terminate`.
 
+### The cleanup script
+
+- The decision below says "A cleanup script at the end of every session: terminates all instances with the system's tags, and deletes the system's queues and files", without saying how it is run, how the user confirms, which files, in which regions, or what it does when a step fails. There is no AWS CLI on the student's computer (0009). This was an open question (Infrastructure). Raised as Q1–Q9 in the `cleanup-script` proposal; the order of its steps and the instances launched after the preview are D3 and D5 of its design, approved by the student.
+- The student's requirements for it: a preview before anything is deleted, deleted only after an explicit confirmation or an argument that confirms in advance; the machine image `ocr-base-v2` never deleted; terminate and not stop, and wait until every instance is `terminated`; both regions; at the end, what is left, and a non-zero status if anything of the system is left; run through the project's code.
+
 ## Decision
 
 - `terminate` at the client: the client sends a `terminate` message to the shared input queue, and in addition tags all manager instances as "marked for shutdown". The manager never writes to the "marked for shutdown" tag key; the client is the only one that writes to it. Each component writes only its own tag keys, so updates do not overwrite each other. One exception: the client that launches a manager sets four of the manager's keys once, in the launch request, before the manager exists (0002, "A manager that is starting").
@@ -111,6 +116,19 @@ The subsections below were raised as Q4–Q9 and Q11–Q13 in the `scaling-and-l
 - After the `terminate` message, whatever its result, and never after expired credentials: one read of every manager in every state but `terminated`, and one `CreateTags` on all of them. With no manager, no call.
 - If the read or the tagging fails, the client prints that the managers were not marked for shutdown and why, and exits with status 1, as for a failed `terminate` message (0020).
 
+### The cleanup script
+
+- How it is run: a second main class in the module `local-app`, run as `java -cp dist/local-app.jar <class> [--yes]`. It reads the region and the bucket from `config/app.properties`, and the credentials only from the standard credentials file, as the client does (0009). (Q1)
+- Preview first: it lists everything of the system that it is going to terminate or delete, in both regions, and changes nothing. It deletes only when the user types exactly `yes`, or when it was started with `--yes`. Any other answer, or no console to answer from, deletes nothing, and the script exits with status 1, because the system was not cleaned. (Q2)
+- The instances: every instance with the tag key `dsp-ocr:role`, in every state but `terminated` (`stopped` included), is terminated, never stopped. The script waits until every one of them is `terminated`, checking every 10 seconds, for up to 5 minutes; after that it reports the instances that are not `terminated`, with their state, and the run ends with status 1. Each check reads the instances again, so an instance launched after the preview, such as a worker that a manager launches in those seconds, is terminated too. (Q8; D5)
+- The queues: every queue whose name starts with `dsp-ocr-` (0001). A queue that no longer exists when it is deleted is not a failure.
+- The files: every object in the bucket of the settings, that is `tasks/`, `jars/` (Q3) and `logs/` (Q4). The bucket itself stays, empty (Q5). Every bucket whose name starts with `dsp-ocr-test-`, left by a test run, is deleted with its objects, and reported (Q6).
+- Both regions, `us-east-1` and `us-west-2`, get the same treatment, whatever region the settings name. (Q7)
+- The order: the instances and the wait, then the queues, then the files, then the final report. (D3)
+- A step that fails: the script goes on with the other steps, and at the end reports every failure and exits with status 1. Expired credentials stop it at once (0020), since every later call would fail too. (Q9)
+- The final report: the script lists again what of the system is left, in both regions, and exits with status 0 if nothing is left, otherwise 1. The empty bucket of the settings is not counted as left. A queue that SQS still lists shortly after its deletion is looked at again before it counts as left.
+- It never calls an API of machine images or snapshots, so `ocr-base-v2` is never deleted by it; and it never launches, starts or stops an instance.
+
 ## Why
 
 - Shutdown with a shared input queue: a manager that stops receiving does not lose tasks — they stay in the queue for another manager.
@@ -163,6 +181,20 @@ The subsections below were raised as Q4–Q9 and Q11–Q13 in the `scaling-and-l
 
 - Every manager but `terminated`: a `pending` manager would otherwise miss the mark and run until it has no clients.
 - A failed marking is reported: the user must learn that the managers will not stop.
+
+### The cleanup script
+
+- A main class in `local-app`: no new module and no change to the assignment's command line; the same JAR, settings file and credentials as the client.
+- `yes` in full: a stray Enter or `y` does not delete the shared input queue. Status 1 after a refusal: the system was not cleaned, and the status says so.
+- `jars/`: 0006 says the script deletes whatever remains; the client uploads the JARs again before it launches a manager (0009), and between versions (0012) there is no doubt which version is in S3.
+- `logs/`: 0024 says the script deletes it. Whoever needs a log downloads it before the cleanup.
+- The bucket stays: 0006 speaks of what remains in the bucket, not of the bucket; and the name of a bucket is not always available at once to be created again after it is deleted.
+- Test buckets: one tool removes every leftover of the system and of its tests; the report names them, so the user learns that a test left something.
+- The other region: an instance of the system there is a fault, and it costs money.
+- 5 minutes: the value of `Ec2TestRun`, which was enough in every run on EC2 (`docs/experiments/ec2-lifecycle.md`).
+- Going on after a failed step: the most is removed in one run, and the final report shows what is truly left.
+- The order: only after every instance is `terminated` can nothing of the system write again, so the queues and the files that are deleted after that stay deleted.
+- Reading the instances again in every check: the decision above terminates all instances with the system's tags, and an instance launched after the preview would otherwise be left.
 
 ## Options considered and rejected
 
@@ -218,6 +250,20 @@ The subsections below were raised as Q4–Q9 and Q11–Q13 in the `scaling-and-l
 - Tagging only `running` managers: see Why.
 - A failure only logged, with the status unchanged: the user does not learn that the managers will not stop.
 
+### The cleanup script
+
+- A fifth module with its own `cleanup.jar`: changes the four modules of 0009 and two requirements of `build-and-packaging`, and adds a JAR of about 45 MB. A word in the client's own command line (`local-app.jar cleanup`): changes the assignment's command line. A Maven profile: needs the source and a build to clean up, and surefire has no console for the confirmation.
+- `y` or `yes`, in any case: too easy to confirm by mistake. A status of its own for a refusal: not needed; the system was not cleaned, as in any other run that leaves something.
+- Keeping `jars/`: the next run starts faster, but something of the system stays in S3.
+- Downloading `logs/` to a local folder before deleting it: more code, for logs that can be downloaded by hand. Keeping `logs/`: contradicts 0024.
+- Deleting the bucket: its name may not be available at once when the next client creates it again.
+- Leaving the test buckets to `-Paws-leftovers` and the console: a second tool for the same kind of leftover.
+- Only reporting the other region: an instance there costs money until it is removed by hand.
+- 10 minutes, or no limit: a stuck instance makes the user wait longer, or for ever, before learning of it.
+- Stopping at the first failed step: one failure leaves everything after it. Skipping the files when an instance is not `terminated`: one more rule; the final report already shows a file written again.
+- Deleting the queues first, so that the managers and the workers stop by themselves (0021, 0022): indirect and slower, and a `stopped` instance never runs to see it. All the steps at once: a running worker would upload into a folder that was just deleted.
+- Terminating only the instances of the preview: a worker launched in those seconds is left.
+
 ## Consequences
 
 - After `terminate`, a new client can launch a new manager.
@@ -260,3 +306,12 @@ The subsections below were raised as Q4–Q9 and Q11–Q13 in the `scaling-and-l
 ### The client's marking
 
 - One `DescribeInstances` and one `CreateTags` per client run with `terminate`.
+
+### The cleanup script
+
+- SQS refuses to create a queue with the name of a queue deleted in the last 60 seconds, so a client started within a minute after the script fails at startup on the shared input queue. The README's "How to run" says to wait a minute.
+- The next client run uploads both JARs again, about 107 MB, before it launches a manager.
+- A log that was not downloaded before the cleanup is lost.
+- An empty bucket of the system stays in the account; the final report does not count it.
+- After a failed termination the files are still deleted, and an instance that is still running may write some again; the final report shows them, with status 1, and a second run removes them.
+- `local-app.jar` has a second entry point besides the client.
