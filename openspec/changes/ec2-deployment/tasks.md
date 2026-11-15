@@ -61,7 +61,7 @@ Safety rules, in every task that launches an instance (proposal.md, rules 1–4)
 - [x] 8.1 The size limits on the student's computer, with `TestServer` (0013, "Measuring the size limits"): a test class that runs only on request, with generated images at 10 MB and at 25 million pixels, and the sample's images for comparison. Verify: it runs with its own command, is skipped in `mvnw.cmd clean verify`, and its results are in `docs/experiments/ec2-measurement.md` with the limitation of 0013.
 - [x] 8.2 **[AWS] [EC2]** The measurement on `micro`: one worker launched by the test, under `/usr/bin/time -v`, with queues of the test's prefix and the sample's links. Verify: the time per image and the peak memory recorded in `docs/experiments/ec2-measurement.md`; the instance terminated; the leftovers check of both regions passes.
 - [x] 8.3 **[AWS] [EC2]** The same on `small`, only after 8.2 has ended (one instance at a time). Verify: as 8.2.
-- [ ] 8.4 The student decides from the measurement the worker's instance type (0024), the visibility timeout of the worker queue and the extension interval (0007), the number of processing threads (0021), and the size limits (0013). Record each in its decision, and remove the closed items from `docs/open-questions.md`; if a value changes, add its delta to the `worker` or `message-protocol` spec, write the test first, then change the code. Verify: `mvnw.cmd clean verify` passes, and the changed constants have tests.
+- [x] 8.4 The student decides from the measurement the worker's instance type (0024), the visibility timeout of the worker queue and the extension interval (0007), the number of processing threads (0021), and the size limits (0013). Record each in its decision, and remove the closed items from `docs/open-questions.md`; if a value changes, add its delta to the `worker` or `message-protocol` spec, write the test first, then change the code. Verify: `mvnw.cmd clean verify` passes, and the changed constants have tests.
 
 ## 9. `barcodesoft.com` (P5)
 
@@ -70,7 +70,7 @@ Safety rules, in every task that launches an instance (proposal.md, rules 1–4)
 
 ## 10. Documents
 
-- [ ] 10.1 Update `docs/roadmap.md` (item 9: what was done, what moved), `docs/open-questions.md`, and `docs/glossary.md` if a new term was used (for example `starting`). Verify: every closed item is gone from `docs/open-questions.md`, and no document refers to a Q of this change as open.
+- [x] 10.1 Update `docs/roadmap.md` (item 9: what was done, what moved), `docs/open-questions.md`, and `docs/glossary.md` if a new term was used (for example `starting`). Verify: every closed item is gone from `docs/open-questions.md`, and no document refers to a Q of this change as open.
 
 ## Workflow follow-up
 

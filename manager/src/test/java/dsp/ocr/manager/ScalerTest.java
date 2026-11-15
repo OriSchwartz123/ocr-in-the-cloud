@@ -164,6 +164,8 @@ class ScalerTest {
         scaler(9, 12).run();
         var request = ec2.runRequests.get(0);
         assertEquals("t3.micro", request.instanceTypeAsString());
+        // The workers do the OCR for minutes and never earn credits in so short a life: unlimited (0024, task 8.4).
+        assertEquals("unlimited", request.creditSpecification().cpuCredits());
         Map<String, String> tags = new java.util.HashMap<>();
         request.tagSpecifications().get(0).tags().forEach(t -> tags.put(t.key(), t.value()));
         assertEquals("worker", tags.get(Instances.ROLE));

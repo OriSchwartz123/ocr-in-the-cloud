@@ -176,7 +176,7 @@ final class TaskRun {
         String script = UserData.forManager(ec2.settings(), args.managerClientsN(), args.workerFilesN());
         try {
             String id = step("launching the manager",
-                    () -> ec2.launcher().launch(ec2.settings().managerInstanceType(), tags, script));
+                    () -> ec2.launcher().launch(ec2.settings().managerInstanceType(), Launcher.CreditMode.STANDARD, tags, script));
             log.info().accept("task " + taskId + ": launched the manager " + id);
         } catch (StepFailure e) {
             deleteResponseQueueAndFolder();

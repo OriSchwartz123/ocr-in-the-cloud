@@ -139,7 +139,7 @@
 
 ### The processing threads
 
-- 2 engines in memory. Measured in `ec2-deployment`.
+- 2 engines in memory. Measured in `ec2-deployment` (task 8.4, 2026-11-15): the peak memory of a worker process with 2 engines and the image of 25 million pixels was 315 to 326 MB on a `t3.micro` and 361 MB on a `t3.small` (`docs/experiments/ec2-measurement.md`), so 2 threads stay, and the number does not depend on the instance type. The worst case of 0013 (an image just under 10 MB) is the one that needs more: 730 MB more than an idle process, on the student's computer.
 
 ### Extending the visibility timeout
 

@@ -38,7 +38,7 @@ class LauncherTest {
     @Test
     void theRequestHasTheProfileTheShutdownBehaviorTheImageAndTheType() {
         FakeEc2 ec2 = new FakeEc2();
-        String id = launcher(ec2, settings("t3.micro", 9)).launch("t3.micro",
+        String id = launcher(ec2, settings("t3.micro", 9)).launch("t3.micro", Launcher.CreditMode.STANDARD,
                 Map.of(Instances.ROLE, "worker", Instances.MANAGER_ID, "m1", Instances.NAME, "dsp-ocr worker"), "#!/bin/bash\necho hi\n");
         assertEquals(1, ec2.runRequests.size());
         RunInstancesRequest request = ec2.runRequests.get(0);
@@ -57,7 +57,7 @@ class LauncherTest {
     void theTagsAreInTheRequestItselfAndNoLaterCallAddsThem() {
         FakeEc2 ec2 = new FakeEc2();
         Map<String, String> tags = Map.of(Instances.ROLE, "worker", Instances.MANAGER_ID, "m1", Instances.NAME, "dsp-ocr worker");
-        String id = launcher(ec2, settings("t3.micro", 9)).launch("t3.micro", tags, "#!/bin/bash\n");
+        String id = launcher(ec2, settings("t3.micro", 9)).launch("t3.micro", Launcher.CreditMode.STANDARD, tags, "#!/bin/bash\n");
         assertEquals(tags, tagsOf(ec2.runRequests.get(0)));
         assertEquals(tags, ec2.tagsOf(id));
         assertTrue(ec2.tagRequests.isEmpty());
@@ -66,7 +66,7 @@ class LauncherTest {
     @Test
     void theUserDataIsTheScriptEncodedAsBase64() {
         FakeEc2 ec2 = new FakeEc2();
-        launcher(ec2, settings("t3.micro", 9)).launch("t3.micro", Map.of(Instances.ROLE, "worker"), "#!/bin/bash\necho hi\n");
+        launcher(ec2, settings("t3.micro", 9)).launch("t3.micro", Launcher.CreditMode.STANDARD, Map.of(Instances.ROLE, "worker"), "#!/bin/bash\necho hi\n");
         String sent = ec2.runRequests.get(0).userData();
         assertEquals("#!/bin/bash\necho hi\n", new String(Base64.getDecoder().decode(sent), StandardCharsets.UTF_8));
     }
@@ -75,23 +75,33 @@ class LauncherTest {
     void extraTagsOfATestAreAddedToEveryLaunch() {
         FakeEc2 ec2 = new FakeEc2();
         Launcher launcher = new Launcher(ec2, new Instances(ec2), settings("t3.micro", 9), Map.of(Instances.TEST_RUN, "run-1"));
-        String id = launcher.launch("t3.micro", Map.of(Instances.ROLE, "manager"), "#!/bin/bash\n");
+        String id = launcher.launch("t3.micro", Launcher.CreditMode.STANDARD, Map.of(Instances.ROLE, "manager"), "#!/bin/bash\n");
         assertEquals("run-1", ec2.tagsOf(id).get(Instances.TEST_RUN));
         assertEquals("manager", ec2.tagsOf(id).get(Instances.ROLE));
     }
 
+    /** Task 8.4 (0024, "The CPU credit mode"): a manager is standard, a worker unlimited; the caller says which. */
     @Test
-    void aT3TypeIsLaunchedInStandardCreditMode() {
+    void aT3InstanceLaunchedAsStandardGetsTheStandardCreditMode() {
         FakeEc2 ec2 = new FakeEc2();
-        launcher(ec2, settings("t3.micro", 9)).launch("t3.micro", Map.of(Instances.ROLE, "worker"), "#!/bin/bash\n");
+        launcher(ec2, settings("t3.small", 9)).launch("t3.small", Launcher.CreditMode.STANDARD, Map.of(Instances.ROLE, "manager"), "#!/bin/bash\n");
         assertEquals("standard", ec2.runRequests.get(0).creditSpecification().cpuCredits());
     }
 
     @Test
-    void aTypeThatIsNotT3SetsNoCreditMode() {
+    void aT3InstanceLaunchedAsUnlimitedGetsTheUnlimitedCreditMode() {
         FakeEc2 ec2 = new FakeEc2();
-        launcher(ec2, settings("t2.micro", 9)).launch("t2.micro", Map.of(Instances.ROLE, "worker"), "#!/bin/bash\n");
-        assertNull(ec2.runRequests.get(0).creditSpecification());
+        launcher(ec2, settings("t3.small", 9)).launch("t3.small", Launcher.CreditMode.UNLIMITED, Map.of(Instances.ROLE, "worker"), "#!/bin/bash\n");
+        assertEquals("unlimited", ec2.runRequests.get(0).creditSpecification().cpuCredits());
+    }
+
+    @Test
+    void aTypeThatIsNotT3SetsNoCreditModeWhateverTheModeAsked() {
+        for (Launcher.CreditMode mode : Launcher.CreditMode.values()) {
+            FakeEc2 ec2 = new FakeEc2();
+            launcher(ec2, settings("t2.micro", 9)).launch("t2.micro", mode, Map.of(Instances.ROLE, "worker"), "#!/bin/bash\n");
+            assertNull(ec2.runRequests.get(0).creditSpecification(), mode.toString());
+        }
     }
 
     @Test
@@ -99,7 +109,7 @@ class LauncherTest {
         FakeEc2 ec2 = new FakeEc2();
         fill(ec2, 9);
         Launcher.CapReachedException full = assertThrows(Launcher.CapReachedException.class,
-                () -> launcher(ec2, settings("t3.micro", 9)).launch("t3.micro", Map.of(Instances.ROLE, "worker"), "#!/bin/bash\n"));
+                () -> launcher(ec2, settings("t3.micro", 9)).launch("t3.micro", Launcher.CreditMode.STANDARD, Map.of(Instances.ROLE, "worker"), "#!/bin/bash\n"));
         assertEquals(9, full.count());
         assertEquals(9, full.cap());
         assertTrue(ec2.runRequests.isEmpty());
@@ -109,7 +119,7 @@ class LauncherTest {
     void oneFreeSlotLaunchesOneInstance() {
         FakeEc2 ec2 = new FakeEc2();
         fill(ec2, 8);
-        launcher(ec2, settings("t3.micro", 9)).launch("t3.micro", Map.of(Instances.ROLE, "worker"), "#!/bin/bash\n");
+        launcher(ec2, settings("t3.micro", 9)).launch("t3.micro", Launcher.CreditMode.STANDARD, Map.of(Instances.ROLE, "worker"), "#!/bin/bash\n");
         assertEquals(1, ec2.runRequests.size());
         assertEquals(9, new Instances(ec2).system().size());
     }
@@ -121,11 +131,11 @@ class LauncherTest {
         ec2.add("stopped", Map.of(Instances.ROLE, "worker"));
         Launcher launcher = launcher(ec2, settings("t3.micro", 9));
         assertThrows(Launcher.CapReachedException.class,
-                () -> launcher.launch("t3.micro", Map.of(Instances.ROLE, "worker"), "#!/bin/bash\n"));
+                () -> launcher.launch("t3.micro", Launcher.CreditMode.STANDARD, Map.of(Instances.ROLE, "worker"), "#!/bin/bash\n"));
         ec2.add("terminated", Map.of(Instances.ROLE, "worker"));
         // The stopped one still holds the last place; ending it frees it.
         ec2.setState(ec2.instanceIds().get(8), "terminated");
-        launcher.launch("t3.micro", Map.of(Instances.ROLE, "worker"), "#!/bin/bash\n");
+        launcher.launch("t3.micro", Launcher.CreditMode.STANDARD, Map.of(Instances.ROLE, "worker"), "#!/bin/bash\n");
         assertEquals(1, ec2.runRequests.size());
     }
 
@@ -135,7 +145,7 @@ class LauncherTest {
         FakeEc2 ec2 = new FakeEc2();
         fill(ec2, 19);
         assertThrows(Launcher.CapReachedException.class,
-                () -> launcher(ec2, settings("t3.micro", 19)).launch("t3.micro", Map.of(Instances.ROLE, "worker"), "#!/bin/bash\n"));
+                () -> launcher(ec2, settings("t3.micro", 19)).launch("t3.micro", Launcher.CreditMode.STANDARD, Map.of(Instances.ROLE, "worker"), "#!/bin/bash\n"));
         assertTrue(ec2.runRequests.isEmpty());
     }
 
@@ -144,10 +154,10 @@ class LauncherTest {
         FakeEc2 ec2 = new FakeEc2();
         fill(ec2, 18);
         Launcher launcher = launcher(ec2, settings("t3.micro", 19));
-        launcher.launch("t3.micro", Map.of(Instances.ROLE, "worker"), "#!/bin/bash\n");
+        launcher.launch("t3.micro", Launcher.CreditMode.STANDARD, Map.of(Instances.ROLE, "worker"), "#!/bin/bash\n");
         assertEquals(19, ec2.instanceCount());
         assertThrows(Launcher.CapReachedException.class,
-                () -> launcher.launch("t3.micro", Map.of(Instances.ROLE, "worker"), "#!/bin/bash\n"));
+                () -> launcher.launch("t3.micro", Launcher.CreditMode.STANDARD, Map.of(Instances.ROLE, "worker"), "#!/bin/bash\n"));
         assertEquals(19, ec2.instanceCount());
     }
 
@@ -155,8 +165,8 @@ class LauncherTest {
     void eachInstanceHasItsOwnRequestAndItsOwnCount() {
         FakeEc2 ec2 = new FakeEc2();
         Launcher launcher = launcher(ec2, settings("t3.micro", 9));
-        launcher.launch("t3.micro", Map.of(Instances.ROLE, "worker"), "#!/bin/bash\n");
-        launcher.launch("t3.micro", Map.of(Instances.ROLE, "worker"), "#!/bin/bash\n");
+        launcher.launch("t3.micro", Launcher.CreditMode.STANDARD, Map.of(Instances.ROLE, "worker"), "#!/bin/bash\n");
+        launcher.launch("t3.micro", Launcher.CreditMode.STANDARD, Map.of(Instances.ROLE, "worker"), "#!/bin/bash\n");
         assertEquals(2, ec2.runRequests.size());
         assertEquals(2, ec2.describeRequests.size());
         assertTrue(ec2.runRequests.stream().allMatch(r -> r.minCount() == 1 && r.maxCount() == 1));
@@ -167,7 +177,7 @@ class LauncherTest {
         FakeEc2 ec2 = new FakeEc2();
         ec2.failNext("runInstances", Ec2Exception.builder().message("InsufficientInstanceCapacity").build());
         assertThrows(Ec2Exception.class,
-                () -> launcher(ec2, settings("t3.micro", 9)).launch("t3.micro", Map.of(Instances.ROLE, "worker"), "#!/bin/bash\n"));
+                () -> launcher(ec2, settings("t3.micro", 9)).launch("t3.micro", Launcher.CreditMode.STANDARD, Map.of(Instances.ROLE, "worker"), "#!/bin/bash\n"));
         assertEquals(0, ec2.instanceCount());
     }
 
@@ -176,7 +186,7 @@ class LauncherTest {
         FakeEc2 ec2 = new FakeEc2();
         ec2.failNext("describeInstances", Ec2Exception.builder().message("RequestLimitExceeded").build());
         assertThrows(Ec2Exception.class,
-                () -> launcher(ec2, settings("t3.micro", 9)).launch("t3.micro", Map.of(Instances.ROLE, "worker"), "#!/bin/bash\n"));
+                () -> launcher(ec2, settings("t3.micro", 9)).launch("t3.micro", Launcher.CreditMode.STANDARD, Map.of(Instances.ROLE, "worker"), "#!/bin/bash\n"));
         assertTrue(ec2.runRequests.isEmpty());
         assertFalse(ec2.instanceCount() > 0);
     }

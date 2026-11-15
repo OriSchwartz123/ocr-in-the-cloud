@@ -210,6 +210,8 @@ class TaskRunEc2Test {
         assertEquals("1", tags.get(Instances.CLIENTS));
         assertEquals("t3.small", request.instanceTypeAsString());
         assertEquals("LabInstanceProfile", request.iamInstanceProfile().name());
+        // The manager mostly waits for queues: standard (0024, task 8.4).
+        assertEquals("standard", request.creditSpecification().cpuCredits());
     }
 
     @Test

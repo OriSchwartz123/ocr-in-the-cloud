@@ -61,7 +61,7 @@ final class Scaler implements Runnable {
                 Instances.NAME, "dsp-ocr worker");
         for (int launched = k; launched < target; launched++) {
             try {
-                String id = launcher.launch(settings.workerInstanceType(), tags, script);
+                String id = launcher.launch(settings.workerInstanceType(), Launcher.CreditMode.UNLIMITED, tags, script);
                 log.info("scaling: launched the worker " + id);
             } catch (Launcher.CapReachedException full) {
                 // Another component took the free places since the count above; the next round counts again.

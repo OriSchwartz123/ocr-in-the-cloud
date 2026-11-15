@@ -159,7 +159,7 @@ class WorkerMeasurementAwsTest {
         int firstLine = script.indexOf('\n') + 1;
         script = script.substring(0, firstLine) + serve + script.substring(firstLine);
         Launcher launcher = new Launcher(ec2, instances, settings, ec2Run.tags());
-        String id = launcher.launch(type, Map.of(Instances.NAME, "dsp-ocr measurement worker"), script);
+        String id = launcher.launch(type, Launcher.CreditMode.STANDARD, Map.of(Instances.NAME, "dsp-ocr measurement worker"), script);
         Instances.Found launched = instances.withTag(Instances.TEST_RUN, List.of(runId), false).get(0);
         say("launched " + id + " (" + type + ") at " + launched.launchTime() + "; the only instance of the run");
 

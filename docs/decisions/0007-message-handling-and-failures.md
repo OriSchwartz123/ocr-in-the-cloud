@@ -10,7 +10,7 @@ SQS delivers messages at-least-once, and a message that was not deleted returns 
 
 - Order at the worker: receive the message → process → upload the text to S3 → send the result → only then delete the message. At the manager: record the result and only then delete it; delete a task message only after sending the done message. At the client: delete the done message only after it has downloaded the summary file and built the HTML, and only then delete the response queue.
 - Visibility timeout:
-  - Worker queue: 60 seconds, and the worker extends it every 20 seconds during processing. The final value will be set after measuring the OCR time per image.
+  - Worker queue: 60 seconds, and the worker extends it every 20 seconds during processing. Confirmed by the measurement of `ec2-deployment` (task 8.4, 2026-11-15): an ordinary image took 1 to 10 seconds of OCR on a `t3.micro` and on a `t3.small` (`docs/experiments/ec2-measurement.md`), so the 60 seconds and the extension every 20 seconds stay.
   - Shared input queue: 60 seconds, and the manager extends it every 20 seconds for each active task.
   - Results queues and response queues: the default, 30 seconds.
 - Long polling of 20 seconds on every receive.

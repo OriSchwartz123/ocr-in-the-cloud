@@ -17,6 +17,7 @@
 ### The CPU credit mode
 
 - In the default unlimited mode, a t3 instance may use the CPU above its baseline, at an extra cost; OCR loads the CPU for a long time. Standard mode can be set when a t3 instance is launched (`docs/experiments/aws-environment-test.md`). The instance type of the worker is chosen after the measurement of `ec2-deployment`. Raised as Q12 in the `ec2-deployment` proposal.
+- Reopened in task 8.4 of `ec2-deployment`, after the measurement (`docs/experiments/ec2-measurement.md`): two runs of the same work on a `t3.micro` differed by 9.75 times in the mean OCR (6,017 and 617 ms), and AWS gives a T3 instance no launch credits, so a new instance in standard mode starts at a balance of 0 and is limited to its baseline (10% of each vCPU on a `micro`, 20% on a `small` and a `medium`). The decision of the first version of this file, standard for every t3 instance, is replaced below.
 
 ### What user-data does after the process exits
 
@@ -43,8 +44,9 @@
 
 ### The CPU credit mode
 
-- Every t3 instance of the system, a manager or a worker, is launched in standard mode.
-- The instance type of the worker is chosen after the measurement of `ec2-deployment`.
+- A manager of a t3 type is launched in standard mode, and a worker of a t3 type in unlimited mode. The caller of the launcher says which, and the mode is set only for a t3 type.
+- The worker's instance type is `t3.small`, and the manager's stays `t3.small`. The worker's type is chosen for the memory in the worst case (the image just under 10 MB needed 730 MB more than an idle process on the student's computer), and not for speed: the speed did not separate `micro` from `small`, since the range between two runs of one type was larger than the difference between the types. `config/app.properties` is the student's, so the value `worker.instance.type=t3.small` is set by the student.
+- The visibility timeout of the worker queue (60 seconds), the extension every 20 seconds (0007), the 2 processing threads (0021) and the size limits (0013) stay as they are: an ordinary image took 1 to 10 seconds of OCR on both types, and the memory of a worker with 2 engines on the image of 25 million pixels was 315 to 361 MB.
 
 ### What user-data does after the process exits
 
@@ -76,7 +78,9 @@
 
 ### The CPU credit mode
 
-- A worker that runs OCR for a long time would otherwise use credits above the baseline and spend the budget; with standard mode it slows down instead. The manager too, so that no instance of the system can spend above its baseline.
+- A worker does OCR for minutes, and a new instance has no credits, so in standard mode it would be limited to its baseline (5 to 10 times slower) for the whole of its short life, with images that may then pass the 5 minutes per message (0021). In unlimited mode the cost is the surplus credits, $0.05 per vCPU-hour, which for one run on the sample file is estimated at $0.001 to $0.002, about as much as the instances themselves (`docs/open-questions.md` held the estimate until this decision; it is repeated under the consequences). The student's reason: the workers run for minutes and do not have time to accumulate credits, and the price is negligible.
+- The manager mostly waits for queues, so standard mode costs it nothing in speed and keeps it at the price of the instance: no instance that waits can spend above its baseline.
+- The decision does not depend on the cause of the difference between the two runs of the `micro` (below): unlimited removes the dependence on credits, so it is right whichever the cause is.
 
 ### What user-data does after the process exits
 
@@ -106,8 +110,11 @@
 
 ### The CPU credit mode
 
-- The default unlimited mode: faster when the credits run out, at an extra cost.
+- Standard mode for the workers too (the first version of this decision): the cost never goes above the price of the instance, but the speed cannot be predicted: up to 5 to 10 times slower when the balance is 0, which is the balance of every new instance.
+- Unlimited mode for the manager too: it would pay surplus for a CPU that it hardly uses, and gain nothing.
+- A setting that chooses the mode for a run: the most control, one more setting beyond the six of 0011 and one more thing to explain, for a difference that is cents.
 - A t2 type: standard mode by default, but an older generation.
+- `t3.micro` for the worker: its memory is enough for ordinary images (315 to 326 MB), but not for the worst case of 0013, and the speed does not favor it.
 
 ### What user-data does after the process exits
 
@@ -126,7 +133,10 @@
 
 ### The CPU credit mode
 
-- The launch request sets the credit mode only for a t3 type.
+- The launch request sets the credit mode only for a t3 type, and the launcher takes it from its caller: `Launcher.launch(type, creditMode, tags, script)`; the client passes standard for a manager, the manager's scaling passes unlimited for a worker.
+- **The cost.** The instances of one run on the sample file (a `t3.small` manager for about 115 seconds and a `t3.small` worker for about 90 seconds, the times of the full run of task 7.3) cost about $0.0012 at the public price of us-east-1 for Linux, $0.0208 an hour for a `t3.small`. The surplus of unlimited, for the worker: about 1 to 2 credits, one credit being one vCPU-minute at 100% and a vCPU-hour of surplus costing $0.05, that is about $0.001 to $0.002 for the run: the run costs two to three times the price of its instances, a few tenths of a cent. A worker busy at 100% for a whole hour uses 120 credits and earns 24 (a `t3.small`), a surplus of 96 credits, an extra $0.08 on top of $0.0208 for the hour: almost four times the price of the instance. The budget of the account is $50, and exceeding it deactivates the account (`docs/aws-academy-constraints.md`), so a run that is left running (the cleanup script and the shutdown from inside are what prevent it) costs more than before. The estimate uses the public prices; the Academy's own accounting of them was not checked.
+- **The hypothesis that was not verified.** The difference of 9.75 times between the two `micro` runs is the factor of a limit to 10% of the CPU, but both instances were new and started at 0, and the second was fast, which the explanation by credits does not account for. The CloudWatch metrics `CPUCreditBalance` and `CPUCreditUsage` of the two instances would show it; the student decided not to check them, because the decision does not depend on the answer. It stays a hypothesis.
+- The tests: `LauncherTest` (standard, unlimited, and no mode for a type that is not t3), `ScalerTest` (a worker is unlimited), `TaskRunEc2Test` (a manager is standard). The scenario "A t3 instance is launched in standard credit mode" of `instance-management` became "The credit mode of a t3 instance".
 
 ### What user-data does after the process exits
 

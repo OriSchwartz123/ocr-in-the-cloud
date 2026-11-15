@@ -26,16 +26,20 @@ Every instance that the system launches SHALL be launched so that a shutdown fro
 - **WHEN** any instance is launched by the system
 - **THEN** its launch request sets the instance-initiated shutdown behavior to terminate
 
-### Requirement: A t3 instance is launched in standard credit mode
+### Requirement: The credit mode of a t3 instance
 
-Every instance of a t3 type that the system launches, a manager or a worker, SHALL be launched in standard credit mode (0024). The credit mode SHALL be set only for a t3 type.
+A manager of a t3 type SHALL be launched in standard credit mode, and a worker of a t3 type in unlimited credit mode (0024, "The CPU credit mode"). The launcher takes the credit mode from its caller, and SHALL set it only for a t3 type.
 
-#### Scenario: A t3 worker
-- **WHEN** a manager launches a worker with `worker.instance.type=t3.micro`
+#### Scenario: A t3 manager
+- **WHEN** a client launches a manager with `manager.instance.type=t3.small`
 - **THEN** the launch request sets the credit mode to standard
 
+#### Scenario: A t3 worker
+- **WHEN** a manager launches a worker with `worker.instance.type=t3.small`
+- **THEN** the launch request sets the credit mode to unlimited
+
 #### Scenario: A type that is not t3
-- **WHEN** an instance is launched with the type `t2.micro`
+- **WHEN** an instance is launched with the type `t2.micro`, in either mode
 - **THEN** the launch request sets no credit mode
 
 ### Requirement: One instance per launch request
