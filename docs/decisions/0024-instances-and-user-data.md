@@ -31,6 +31,10 @@
 
 - The folders on the instance, the keys of the JARs, a key pair and inbound rules. Raised as Q18 in the `ec2-deployment` proposal.
 
+### The log while the process runs
+
+- `TerminateInstances` does not let user-data run its last commands, so the log of an instance terminated from outside is never uploaded (found in `ec2-deployment`, task 8.2). `scaling-and-lifecycle` adds such terminations: the scale-down (0003), the workers at the manager's shutdown (0008), and the tests. Raised as Q3 in the `scaling-and-lifecycle` proposal; it was an open question (Manager).
+
 ## Decision
 
 ### Downloading the JAR
@@ -64,6 +68,10 @@
 - The JARs are downloaded to `/opt/dsp-ocr/`, from the keys `jars/manager.jar` and `jars/worker.jar` of the bucket of the settings.
 - No key pair, and no inbound rule, on any instance of the system.
 
+### The log while the process runs
+
+- user-data reads the instance ID before it runs `java`, and starts a background loop that uploads the log every 30 seconds to the same key, `logs/<role>-<instance ID>.log`. After `java` exits, it stops the loop, makes the final upload, and shuts down, as above. The same for a manager and a worker.
+
 ## Why
 
 ### Downloading the JAR
@@ -96,6 +104,11 @@
 
 - No component needs to be reached from outside: they talk only through SQS and S3 (assignment p. 2). No key pair and no open port means nothing to protect.
 
+### The log while the process runs
+
+- An instance terminated from outside leaves its log up to its last 30 seconds, so a worker that misbehaved before a scale-down still leaves a trace. The measurement test of `ec2-deployment` already did the same for its worker.
+- The cost is one S3 `PUT` per instance every 30 seconds, about $0.0006 an hour per instance at the public price.
+
 ## Options considered and rejected
 
 ### Downloading the JAR
@@ -124,6 +137,12 @@
 - A key with a time and a random part instead of the instance ID: no `curl`, but the log cannot be matched to its instance.
 - Retrying a failed upload before the shutdown: the instance stays longer, for a log that may not come.
 
+### The log while the process runs
+
+- Accepting the loss: nothing to build, but a worker that misbehaved before a scale-down leaves no trace.
+- A graceful stop of the worker, so that the final upload runs: rejected with it in 0003 ("Scale-down"); a test or the cleanup script would still lose the log.
+- The Java process uploads its own log: a second writer of the same object, and code in every component for a job of the script.
+
 ## Consequences
 
 ### The machine image
@@ -151,3 +170,8 @@
 ### Details of a launch
 
 - An instance cannot be entered with SSH. Its log is read from S3, after the process exits.
+
+### The log while the process runs
+
+- The log in S3 can be read while the process still runs, up to 30 seconds behind.
+- The final upload overwrites the last periodic one. A failed periodic upload is not retried; the next one, 30 seconds later, carries the whole log again.

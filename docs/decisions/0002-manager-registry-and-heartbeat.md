@@ -18,6 +18,10 @@ The client must check whether there is an available manager — active and servi
 
 - A manager writes its tags only when its process starts, after the instance boots, downloads the JAR and starts Java. A client that reads the tags in that window would find no heartbeat, call the manager not available, and launch another one. Raised as Q21 in the `ec2-deployment` proposal.
 
+### A live manager, and a manager marked for shutdown
+
+- The client's safety net checks "that there is at least one live manager" (0008), without saying what live means; an available manager (above) also needs free capacity. A manager marked for shutdown (0008) is still `active` until it reads its mark in its next heartbeat round. Raised as Q10 in the `scaling-and-lifecycle` proposal.
+
 ## Decision
 
 - Each manager tags its own instance in EC2: manager role, current number of clients, capacity (manager-clients-n), status active or shutting-down, and a heartbeat timestamp.
@@ -35,6 +39,11 @@ The client must check whether there is an available manager — active and servi
 - The client that launches a manager writes, in the `RunInstances` request itself, `dsp-ocr:status=starting`, `dsp-ocr:heartbeat` with the time of the launch by its own clock, `dsp-ocr:capacity` with its manager-clients-n, and `dsp-ocr:clients=1`.
 - A manager in `starting` has a grace window of 3 minutes instead of 90 seconds: its heartbeat is live if its time is within the last 3 minutes. Otherwise the rule is the same: it is available if it is running and has free capacity.
 - When its process starts, the manager writes `dsp-ocr:status=active`, its real number of clients and its heartbeat, and from then on the usual rule applies.
+
+### A live manager, and a manager marked for shutdown
+
+- A change of this decision. A manager is live when its instance is `pending` or `running`, its status is `active` or `starting`, its heartbeat is live by the client's rule ("The client's check of the heartbeat"), and it is not marked for shutdown (`dsp-ocr:marked-for-shutdown`, 0008). Its capacity does not matter. The client's safety net uses this (0008).
+- A manager is available when it is live and has free capacity. So, in addition to the decision above, a manager marked for shutdown is not available.
 
 ### The tags
 
@@ -61,6 +70,11 @@ The client must check whether there is an available manager — active and servi
 - `clients=1`: the launching client's own task is going to this manager. With 0 and a manager-clients-n of 1, a second client would see a free slot and join a manager that takes only the first task.
 - 3 minutes: the manager is still booting, which takes longer than the 90 seconds of a running manager.
 - The manager overwrites every one of these values with its own as soon as it starts, so a wrong guess of the client lasts only until then.
+
+### A live manager, and a manager marked for shutdown
+
+- Capacity does not matter for live: the safety net handles the case in which there is no live manager at all, and a live manager that is full will free up in the end and receive the task. Counting capacity would make every client whose managers are all full launch another manager.
+- A marked manager is neither live nor available: it is about to stop receiving, so a task sent to it would wait for the safety net anyway.
 
 ### The tags
 
@@ -91,6 +105,11 @@ The client must check whether there is an available manager — active and servi
 - Leaving it: every client in that window launches another manager, at the cost of an instance under the cap.
 - `clients=0` at launch: see Why.
 
+### A live manager, and a manager marked for shutdown
+
+- Live = available, with capacity: every client whose managers are all full launches another manager.
+- A marked manager still live and available, with no change here: a client can send its task to a manager that stops a moment later, and then waits for its safety net.
+
 ### The tags
 
 - Keys with no prefix (`role`, `status`): could clash with tags that are not the system's.
@@ -112,6 +131,12 @@ The client must check whether there is an available manager — active and servi
 - An exception to "each component writes only its own tag keys" (0008): the launching client sets four of the manager's keys, once, in the launch request, before the manager exists. They never overwrite a value of the manager, since the manager writes after them.
 - A manager whose process never starts looks available for up to 3 minutes; a client in that window sends its task and waits for its safety net (item 10).
 - A manager that takes more than 3 minutes to start looks dead, and a client in that window launches another one.
+
+### A live manager, and a manager marked for shutdown
+
+- The client reads one more tag key, the one that only the client writes (0008).
+- A client that starts right after a `terminate` launches a new manager, as 0008 already allows.
+- A client may wait while every live manager is full; it has no fixed timeout (0008).
 
 ### The tags
 

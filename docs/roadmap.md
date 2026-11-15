@@ -150,6 +150,7 @@ Every change writes its requirements into these specs (`openspec/specs/<capabili
 - Close first:
   - "The hysteresis values — threshold, time and margin." (Parameters)
   - "How often the client's safety net checks." (Parameters)
+- Closed by the answers to Q1–Q15 of the `scaling-and-lifecycle` proposal: the hysteresis values, scale-down by `TerminateInstances`, and the k of the scale-down (0003, "Scale-down"); the log uploaded while the process runs (0024); the key `dsp-ocr:marked-for-shutdown` read by `DescribeInstances`, the order of the shutdown, a task received during it, 5 minutes with no clients, the worker's `manager.instance` and `environment`, the details of its watch, the safety net once a minute, and the client's marking (0008); a live manager, and a marked manager not available (0002). From `docs/open-questions.md`: the three items of Parameters, "Allow tags in instance metadata" and the log of an instance terminated from outside (Manager). The tests on EC2 (Q14) are P1 of the proposal.
 
 ## 11. cleanup-script
 
