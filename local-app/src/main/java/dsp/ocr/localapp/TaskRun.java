@@ -339,7 +339,7 @@ final class TaskRun {
      * every manager shuts down and not only the one that receives the message. No manager, no call. Returns false, with the
      * reason printed, if the managers could not be marked.
      */
-    private boolean markManagers() {
+    boolean markManagers() { // package-private: E1 of scaling-and-lifecycle marks the managers alone, with no task
         try {
             List<String> ids = ec2.instances().managers().stream().map(Instances.Found::id).toList();
             if (ids.isEmpty()) {

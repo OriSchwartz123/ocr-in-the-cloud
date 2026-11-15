@@ -200,7 +200,7 @@ class ManagerOnEc2AwsTest {
 
     // ---- P2
 
-    private static void checkBefore(SqsClient sqs, Instances instances, Ec2TestRun run) {
+    static void checkBefore(SqsClient sqs, Instances instances, Ec2TestRun run) {
         run.checkBeforeLaunch(1);
         List<Instances.Found> system = instances.system();
         if (!system.isEmpty()) {
@@ -215,7 +215,7 @@ class ManagerOnEc2AwsTest {
         }
     }
 
-    private static void checkAfter(SqsClient sqs, S3Client s3, Settings settings) {
+    static void checkAfter(SqsClient sqs, S3Client s3, Settings settings) {
         List<String> left = new ArrayList<>();
         for (String prefix : List.of("dsp-ocr-worker-", "dsp-ocr-results-", "dsp-ocr-response-")) {
             left.addAll(sqs.listQueues(r -> r.queueNamePrefix(prefix)).queueUrls());
@@ -227,19 +227,19 @@ class ManagerOnEc2AwsTest {
 
     // ---- helpers
 
-    private static Instances.Found onlyInstanceOfTheRun(Instances instances, String runId) {
+    static Instances.Found onlyInstanceOfTheRun(Instances instances, String runId) {
         List<Instances.Found> found = instances.withTag(Instances.TEST_RUN, List.of(runId), false);
         assertEquals(1, found.size(), "exactly one instance carries the run's tag: " + found);
         return found.get(0);
     }
 
     /** Every read goes through the run's tag, with the terminated instances too, as the leftovers check does. */
-    private static Instances.Found read(Instances instances, String runId, String id) {
+    static Instances.Found read(Instances instances, String runId, String id) {
         return instances.withTag(Instances.TEST_RUN, List.of(runId), true).stream()
                 .filter(i -> i.id().equals(id)).findFirst().orElseThrow();
     }
 
-    private static void waitUntil(Duration limit, String what, BooleanSupplier condition) throws InterruptedException {
+    static void waitUntil(Duration limit, String what, BooleanSupplier condition) throws InterruptedException {
         long deadline = System.nanoTime() + limit.toNanos();
         while (!condition.getAsBoolean()) {
             if (System.nanoTime() > deadline) {
