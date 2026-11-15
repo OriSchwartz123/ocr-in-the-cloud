@@ -65,7 +65,8 @@ Safety rules, in every task that launches an instance (proposal.md, rules 1–4)
 
 ## 9. `barcodesoft.com` (P5)
 
-- [ ] 9.1 `curl` from the student's computer against the two links of `barcodesoft.com`, over HTTP/2 and over HTTP/1.1, recorded in `docs/experiments/`. Verify: the record has the commands, the status codes and the errors; the student decides between the options of the open question, and the decision is recorded; a change to the worker, if any, is a new task with its test written first.
+- [x] 9.1 `curl` from the student's computer against the two links of `barcodesoft.com`, over HTTP/2 and over HTTP/1.1, recorded in `docs/experiments/`. Verify: the record has the commands, the status codes and the errors; the student decides between the options of the open question, and the decision is recorded; a change to the worker, if any, is a new task with its test written first.
+- [x] 9.2 The decision of 9.1, option (e) (0013, "A rejected response on an HTTP/2 stream"), test first: `ImageDownloaderHttp2Test` with `Http2TestServer` (h2c on the Netty classes of the SDK). Verify: the tests failed on the code before the fix (30 of 30 repeated runs: `Stream 1 cancelled`), pass after it (15 runs of the class without a failure, and 4 of the whole module), every other test of `worker` passes unchanged; the real downloader against `barcodesoft.com` (both links) and `idautomation.com` gives `HTTP 404` 10 of 10 (`spikes/barcodesoft/DownloaderCheck.java`).
 
 ## 10. Documents
 

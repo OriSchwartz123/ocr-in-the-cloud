@@ -71,7 +71,11 @@ public final class ImageDownloader {
             return file;
         } catch (ExecutionException e) {
             cleanUp(future, handler, file);
-            throw toImageError(e);
+            // If this downloader itself rejected the response (a status other than 200, a size above the limit), that is the
+            // answer, whatever exception the client's future carries: on an HTTP/2 stream our own cancel makes the client fail
+            // with "IOException: Stream N cancelled", and that must not turn a 404 into a transient error (0013).
+            ImageError rejection = handler.ownRejection();
+            throw rejection != null ? rejection : toImageError(e);
         } catch (TimeoutException e) {
             cleanUp(future, handler, file);
             throw new ImageError(new ImageOutcome.TransientError("timeout after " + totalTimeout.toSeconds() + " seconds"), e);
@@ -149,6 +153,12 @@ public final class ImageDownloader {
                 s.close();
             }
         }
+
+        /** The rejection of the response by this downloader, or null if it did not reject it. */
+        ImageError ownRejection() {
+            FileSubscriber s = subscriber;
+            return s == null ? null : s.ownRejection;
+        }
     }
 
     private static ImageError tooLarge(long maxBytes) {
@@ -161,6 +171,8 @@ public final class ImageDownloader {
         private final long maxBytes;
         private final ImageError rejection;
         private final CompletableFuture<Path> result = new CompletableFuture<>();
+        /** Set before the cancel, so that the caller can report it even if the client fails with its own exception. */
+        private volatile ImageError ownRejection;
         private Flow.Subscription subscription;
         private FileChannel channel;
         private long received;
@@ -181,16 +193,20 @@ public final class ImageDownloader {
         public synchronized void onSubscribe(Flow.Subscription s) {
             subscription = s;
             if (rejection != null) {
-                s.cancel(); // the body is not read
+                // The result first, and only then the cancel: on an HTTP/2 stream the cancel is a RST_STREAM, and the client's own
+                // "IOException: Stream N cancelled" would otherwise reach the caller before our error, and a 404 would be read as
+                // a transient error (docs/experiments/barcodesoft-http2.md). The body is not read.
+                ownRejection = rejection;
                 result.completeExceptionally(rejection);
+                s.cancel();
                 return;
             }
             try {
                 channel = FileChannel.open(file, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING);
                 s.request(1);
             } catch (IOException e) {
-                s.cancel();
                 result.completeExceptionally(e);
+                s.cancel();
             }
         }
 
@@ -203,9 +219,10 @@ public final class ImageDownloader {
                 for (ByteBuffer buffer : items) {
                     received += buffer.remaining();
                     if (received > maxBytes) {
+                        ownRejection = tooLarge(maxBytes);
+                        result.completeExceptionally(ownRejection); // before the cancel, as in onSubscribe
                         subscription.cancel();
                         close();
-                        result.completeExceptionally(tooLarge(maxBytes));
                         return;
                     }
                     while (buffer.hasRemaining()) {
@@ -214,9 +231,9 @@ public final class ImageDownloader {
                 }
                 subscription.request(1);
             } catch (IOException e) {
+                result.completeExceptionally(e);
                 subscription.cancel();
                 close();
-                result.completeExceptionally(e);
             }
         }
 

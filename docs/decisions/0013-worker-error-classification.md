@@ -12,6 +12,10 @@ The experiment (`docs/experiments/ocr-comparison.md`) found two kinds of downloa
 
 - The decision below says that the size limits are measured again in `ec2-deployment`, on the chosen instance type. A worker downloads an image over HTTP, so an image at a limit must be served from somewhere: a presigned S3 URL in an image task would carry a session token, a credential in a message (assignment p. 8). Raised in Q20 of the `ec2-deployment` proposal.
 
+### A rejected response on an HTTP/2 stream
+
+- `barcodesoft.com` redirects its `http` links to `https`, where the server speaks HTTP/2 and answers `404`. The worker ended these links as `failed after 3 attempts`, after three receives that each gave `TransientError[IOException: Stream N cancelled]` (found in `local-integration`, `docs/open-questions.md`). The experiment of `ec2-deployment`, task 9.1 (`docs/experiments/barcodesoft-http2.md`), found that the server does not cancel the stream: the downloader's own cancel does. For a response that it rejects (a status other than 200, a `Content-Length` above the limit), the downloader cancels the body; on an HTTP/2 stream that is a `RST_STREAM`, and the client's own `IOException` reaches the caller before the downloader's error, so the `404` was read as a transient error. The same would have happened to a body that passes the limit while it is read. 10 of 10 over HTTP/2, 0 of 10 over HTTP/1.1.
+
 ## Decision
 
 - The worker downloads the image with the Java `HttpClient`: a connect timeout of 15 seconds and a timeout of 30 seconds for the whole request, the values used in the experiment. It follows redirects, except from `https` to `http`.
@@ -43,6 +47,11 @@ The experiment (`docs/experiments/ocr-comparison.md`) found two kinds of downloa
 - The size limits are measured on the student's computer, with the test server of the worker's tests serving images at each limit. On EC2 only the time per image and the memory are measured, with the links of the sample input file.
 - This is a limitation: the limits are not measured on the instance type that runs the worker.
 
+### A rejected response on an HTTP/2 stream
+
+- When the downloader rejects a response (a status other than 200, a `Content-Length` above the limit, or a body that passes the limit), it reports its own rejection (`HTTP 404`, `image too large: more than 10 MB`), whatever exception the client's future carries after the cancel. The rejection is recorded before the body is cancelled, and the caller of `download` prefers it. The classification above is unchanged: the same answer on HTTP/1.1 and on HTTP/2.
+- The worker's `HttpClient` stays as it is (HTTP/2 where the server offers it, HTTP/1.1 otherwise). The student chose this option (e) of the open question, after the check of task 9.1.
+
 ## Why
 
 - `HTTP 404`, invalid link, not an image, OCR failed: the same request gives the same answer every time, so another attempt is wasted. These are the examples of permanent errors in 0007.
@@ -61,6 +70,11 @@ The experiment (`docs/experiments/ocr-comparison.md`) found two kinds of downloa
 - The test server already serves any image a test gives it, with no credential and nothing public in AWS.
 - The memory of the worker with the sample's images is measured on EC2, so the measurement on the computer shows how much more an image at a limit takes.
 
+### A rejected response on an HTTP/2 stream
+
+- A `404` is a permanent error whichever protocol carried it (the first list above); the protocol must not change the classification, or every link on an HTTP/2 server that is dead would cost three receives and show `failed after 3 attempts` instead of the real reason.
+- The cancel itself is still needed for a response above the limit: an image of 11 MB must not be read to the end to be refused. So the fix is not to remove the cancel but to make the rejection independent of the exception that the cancel causes. It works for all the three paths with one mechanism, and it holds whichever of the two reaches the caller first (an earlier version that only completed the result before the cancel still failed in 1 to 3 of 30 runs).
+
 ## Options considered and rejected
 
 - Every `ConnectException` as transient, including a host that does not exist: simpler, but two unnecessary attempts per line, and the reason lost from the output.
@@ -75,6 +89,13 @@ The experiment (`docs/experiments/ocr-comparison.md`) found two kinds of downloa
 - A public-read object in a bucket of the test: its public access block must be changed.
 - A presigned S3 URL in the image task: a credential in a message.
 
+### A rejected response on an HTTP/2 stream
+
+- Leaving it (a): every dead link on a server with HTTP/2 shows `failed after 3 attempts` and costs three receives.
+- The worker's `HttpClient` on HTTP/1.1 only (c): it avoids the cancel's `RST_STREAM`, but gives up HTTP/2 for every server and leaves the race in the code.
+- `Stream N cancelled` as a permanent error (d): it hides every real transient case of this error, and a `404` would read `... cancelled` instead of `HTTP 404`.
+- Reading and discarding the body of a rejected response instead of cancelling: it works for a `404` (a few hundred bytes), but for `Content-Length` above the limit it reads the whole large body to refuse it.
+
 ## Consequences
 
 - The classification is in one place in the worker's code, and every row in the lists above has a test.
@@ -85,3 +106,8 @@ The experiment (`docs/experiments/ocr-comparison.md`) found two kinds of downloa
 ### Measuring the size limits
 
 - The memory of an image at a limit on EC2 is known only by comparison: the memory on the computer at the limit, against the memory on the computer and on EC2 with the sample's images. The README states the limitation.
+
+### A rejected response on an HTTP/2 stream
+
+- The downloader has tests on an HTTP/2 stream (`ImageDownloaderHttp2Test`, with a local server that speaks HTTP/2 over cleartext, built on the Netty classes that the AWS SDK already brings; no new dependency, but a change of the SDK that drops them would break these tests): a `404`, a `Content-Length` above the limit and a body that passes the limit, each 10 times. The tests failed on the code before the fix in 30 of 30 runs, and pass after it. The links of `barcodesoft.com` now end as `HTTP 404`, which the output shows, and cost one receive.
+- The same protocol-independent rule holds for any other rejection that the downloader makes in the future: it must be recorded before the body is cancelled.
