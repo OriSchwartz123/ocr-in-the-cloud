@@ -35,6 +35,7 @@ Each answer should point to the decision record in `docs/decisions/` that justif
 - Multiple clients at once (tested how, results): TODO
 - Termination (what gets closed, in what order): TODO
 - System limitations (19 instances, Academy session, SQS limits): TODO
+  - Known limitation (0002, 0008): a client whose task is running at a manager that another client marked for shutdown (`terminate`) finds no live manager, and its safety net may launch an unnecessary manager. That manager receives no task, because the task is held by the marked manager, which finishes it, and it shuts down after 5 minutes with no clients. Correctness is not affected; the cost is one instance for about 5 minutes.
   - Known limitation (0013, `docs/experiments/ec2-measurement.md`): the size limits of an image, 10 MB and 25 million pixels, bound the memory and the file but not the time. An image just under 10 MB with a lot of detail (noise is the worst case) took 3.9 minutes of OCR and 730 MB on a computer with 24 CPUs, and on a `t3.small` gave no result in 12 minutes, most probably passing the 5 minutes per message of 0021 and returning to the queue. An image of 25 million pixels takes about 1 to 10 seconds.
 - Are all workers working hard? Why: TODO
 - Manager responsibilities vs. worker responsibilities: TODO

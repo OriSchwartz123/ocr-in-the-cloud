@@ -137,6 +137,7 @@ The client must check whether there is an available manager — active and servi
 - The client reads one more tag key, the one that only the client writes (0008).
 - A client that starts right after a `terminate` launches a new manager, as 0008 already allows.
 - A client may wait while every live manager is full; it has no fixed timeout (0008).
+- **A known limitation, accepted (found in E2 of `scaling-and-lifecycle`):** a client whose task is still running at a manager that was marked for shutdown by another client finds no live manager (a marked manager is not live), and its safety net launches a manager that is not needed. It receives no task, since the task is held by the marked manager, which finishes it; it shuts down after 5 minutes with no clients (0008). Correctness is not affected: the task is finished by the manager that holds it, and the extra manager costs an instance for about 5 minutes and a place under the cap. Fixing it is recorded in `docs/improvements.md`.
 
 ### The tags
 
