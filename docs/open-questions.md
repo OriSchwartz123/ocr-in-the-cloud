@@ -22,4 +22,4 @@ Questions that are still open. A change in OpenSpec states which item here it cl
 ## Testing and submission
 
 - Local testing of each component.
-- Testing two clients in parallel on EC2, and 2 and 3 managers in parallel (0015). Two clients in parallel on one computer is in `local-integration` (P4 of its proposal).
+- Testing on EC2 two or more clients served by one manager (`manager-clients-n` of 2 or more), and a `terminate` with several managers running (0015). Done: two clients in parallel on one computer (`local-integration`, P4 of its proposal), and three clients with three managers on EC2 (`docs/experiments/three-managers.md`).

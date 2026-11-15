@@ -1,0 +1,11 @@
+2026-11-15 16:59:47.857 [main] INFO dsp.ocr.manager.Manager - settings: Settings[awsRegion=us-east-1, s3Bucket=dsp-ocr-orischwartz123-7k2m, amiId=ami-0247297c5341a7583, managerInstanceType=t3.small, workerInstanceType=t3.small, instancesGlobalCap=9], credentials: INSTANCE_PROFILE, manager.clients.n: 1, worker.files.n: 25
+2026-11-15 16:59:53.037 [main] INFO dsp.ocr.manager.Manager - manager 263cdddf-31dc-4570-86e0-cdf3fd23cd61 started at 2026-11-15T16:59:26Z on the instance i-0f4fa70d8df1db689: shared input queue https://sqs.us-east-1.amazonaws.com/316434618360/dsp-ocr-input, worker queue https://sqs.us-east-1.amazonaws.com/316434618360/dsp-ocr-worker-263cdddf-31dc-4570-86e0-cdf3fd23cd61, results queue https://sqs.us-east-1.amazonaws.com/316434618360/dsp-ocr-results-263cdddf-31dc-4570-86e0-cdf3fd23cd61, manager-clients-n 1, worker-files-n 25
+2026-11-15 16:59:53.527 [task-actor-1] INFO dsp.ocr.manager.Manager - task 0700adfb-ab1b-4aeb-aa27-39eeb9cc6dde started: 24 image task(s) to send, 0 line(s) that are not valid UTF-8
+2026-11-15 16:59:54.317 [periodic-scaling] INFO dsp.ocr.manager.Manager - scaling: 24 message(s), m=1, k=0, free places=4, target=1: launching 1 worker(s)
+2026-11-15 16:59:55.889 [periodic-scaling] INFO dsp.ocr.manager.Manager - scaling: launched the worker i-0d88843cd586e61da
+2026-11-15 17:00:36.724 [task-actor-1] INFO dsp.ocr.manager.Manager - task 0700adfb-ab1b-4aeb-aa27-39eeb9cc6dde finished
+2026-11-15 17:05:56.855 [main] INFO dsp.ocr.manager.Manager - the manager shuts down (no clients for 320 seconds (the limit is 300)): it receives no new task and waits for the tasks it has
+2026-11-15 17:05:57.580 [main] INFO dsp.ocr.manager.Manager - the manager terminated its 1 worker(s): [i-0d88843cd586e61da]
+2026-11-15 17:05:57.580 [main] INFO dsp.ocr.manager.Manager - every result of every task has arrived and the workers are terminated: the summary files and the done messages are sent now
+2026-11-15 17:06:02.580 [main] INFO dsp.ocr.manager.Manager - thread results did not end; it is left to the end of the process
+2026-11-15 17:06:02.772 [main] INFO dsp.ocr.manager.Manager - the manager has shut down

@@ -1,0 +1,42 @@
+2026-11-15 17:00:12.171 [main] INFO dsp.ocr.worker.Worker - settings: Settings[awsRegion=us-east-1, s3Bucket=dsp-ocr-orischwartz123-7k2m, amiId=ami-0247297c5341a7583, managerInstanceType=t3.small, workerInstanceType=t3.small, instancesGlobalCap=9], ocr.tessdata: /opt/tessdata, credentials: INSTANCE_PROFILE
+2026-11-15 17:00:16.515 [main] INFO dsp.ocr.worker.Worker - 2 OCR engines initialized
+2026-11-15 17:00:16.867 [main] INFO dsp.ocr.worker.Worker - worker started: 2 processing threads, worker queue https://sqs.us-east-1.amazonaws.com/316434618360/dsp-ocr-worker-4959fb89-c2ae-480c-ba69-4b0810da112d
+2026-11-15 17:00:18.140 [processing-2] WARN dsp.ocr.worker.Worker - image http://www.barcodesoft.com/barcode-image/ocrbrep.png ended with PermanentError[description=HTTP 404]
+2026-11-15 17:00:18.147 [processing-1] INFO dsp.ocr.worker.Worker - image 1e96acb4-2f9a-4f3f-ad9e-8a8a7030b395 line 1: success, download 162 ms, ocr 344 ms
+2026-11-15 17:00:18.147 [processing-2] INFO dsp.ocr.worker.Worker - image 1e96acb4-2f9a-4f3f-ad9e-8a8a7030b395 line 5: permanent error, download 501 ms, no ocr
+2026-11-15 17:00:18.978 [processing-2] WARN dsp.ocr.worker.Worker - image http://www.columbiamt.com/CMT-Marking-Stamps/images/OCR-A-Font.gif ended with PermanentError[description=HTTP 404]
+2026-11-15 17:00:18.978 [processing-2] INFO dsp.ocr.worker.Worker - image 1e96acb4-2f9a-4f3f-ad9e-8a8a7030b395 line 2: permanent error, download 665 ms, no ocr
+2026-11-15 17:00:19.135 [processing-2] WARN dsp.ocr.worker.Worker - image http://www.idautomation.com/ocr-a-and-ocr-b-fonts/new_sizes_ocr.png ended with PermanentError[description=HTTP 404]
+2026-11-15 17:00:19.135 [processing-2] INFO dsp.ocr.worker.Worker - image 1e96acb4-2f9a-4f3f-ad9e-8a8a7030b395 line 4: permanent error, download 110 ms, no ocr
+2026-11-15 17:00:19.374 [processing-1] INFO dsp.ocr.worker.Worker - image 1e96acb4-2f9a-4f3f-ad9e-8a8a7030b395 line 14: success, download 158 ms, ocr 838 ms
+2026-11-15 17:00:19.524 [processing-1] WARN dsp.ocr.worker.Worker - image http://www.idautomation.com/ocr-a-and-ocr-b-fonts/new_sizes_ocr.png ended with PermanentError[description=HTTP 404]
+2026-11-15 17:00:19.524 [processing-1] INFO dsp.ocr.worker.Worker - image 1e96acb4-2f9a-4f3f-ad9e-8a8a7030b395 line 18: permanent error, download 89 ms, no ocr
+2026-11-15 17:00:19.675 [processing-1] WARN dsp.ocr.worker.Worker - image http://www.idautomation.com/ocr-a-and-ocr-b-fonts/new_sizes_ocr.png ended with PermanentError[description=HTTP 404]
+2026-11-15 17:00:19.676 [processing-1] INFO dsp.ocr.worker.Worker - image 1e96acb4-2f9a-4f3f-ad9e-8a8a7030b395 line 11: permanent error, download 104 ms, no ocr
+2026-11-15 17:00:19.814 [processing-2] INFO dsp.ocr.worker.Worker - image 1e96acb4-2f9a-4f3f-ad9e-8a8a7030b395 line 6: success, download 310 ms, ocr 315 ms
+2026-11-15 17:00:20.296 [processing-1] INFO dsp.ocr.worker.Worker - image 1e96acb4-2f9a-4f3f-ad9e-8a8a7030b395 line 13: success, download 154 ms, ocr 421 ms
+2026-11-15 17:00:20.883 [processing-1] INFO dsp.ocr.worker.Worker - image 1e96acb4-2f9a-4f3f-ad9e-8a8a7030b395 line 15: success, download 326 ms, ocr 175 ms
+2026-11-15 17:00:20.916 [processing-2] INFO dsp.ocr.worker.Worker - image 1e96acb4-2f9a-4f3f-ad9e-8a8a7030b395 line 7: success, download 78 ms, ocr 958 ms
+2026-11-15 17:00:20.991 [processing-2] WARN dsp.ocr.worker.Worker - image http://files.microscan.com/Technology/OCR/ocr_font_examples.jpg ended with PermanentError[description=host not found]
+2026-11-15 17:00:20.991 [processing-2] INFO dsp.ocr.worker.Worker - image 1e96acb4-2f9a-4f3f-ad9e-8a8a7030b395 line 3: permanent error, download 19 ms, no ocr
+2026-11-15 17:00:21.020 [processing-1] WARN dsp.ocr.worker.Worker - image http://www.barcodesoft.com/barcode-image/ocrbrep.png ended with PermanentError[description=HTTP 404]
+2026-11-15 17:00:21.020 [processing-1] INFO dsp.ocr.worker.Worker - image 1e96acb4-2f9a-4f3f-ad9e-8a8a7030b395 line 12: permanent error, download 78 ms, no ocr
+2026-11-15 17:00:21.055 [processing-1] WARN dsp.ocr.worker.Worker - image http://files.microscan.com/Technology/OCR/ocr_font_examples.jpg ended with PermanentError[description=host not found]
+2026-11-15 17:00:21.056 [processing-1] INFO dsp.ocr.worker.Worker - image 1e96acb4-2f9a-4f3f-ad9e-8a8a7030b395 line 17: permanent error, download 3 ms, no ocr
+2026-11-15 17:00:21.358 [processing-1] INFO dsp.ocr.worker.Worker - image 1e96acb4-2f9a-4f3f-ad9e-8a8a7030b395 line 8: success, download 90 ms, ocr 185 ms
+2026-11-15 17:00:21.496 [processing-1] WARN dsp.ocr.worker.Worker - image http://www.barcodesoft.com/barcode-image/ocrbrep.png ended with PermanentError[description=HTTP 404]
+2026-11-15 17:00:21.496 [processing-1] INFO dsp.ocr.worker.Worker - image 1e96acb4-2f9a-4f3f-ad9e-8a8a7030b395 line 19: permanent error, download 63 ms, no ocr
+2026-11-15 17:00:21.727 [processing-1] WARN dsp.ocr.worker.Worker - image http://www.columbiamt.com/CMT-Marking-Stamps/images/OCR-A-Font.gif ended with PermanentError[description=HTTP 404]
+2026-11-15 17:00:21.727 [processing-1] INFO dsp.ocr.worker.Worker - image 1e96acb4-2f9a-4f3f-ad9e-8a8a7030b395 line 9: permanent error, download 182 ms, no ocr
+2026-11-15 17:00:21.774 [processing-1] WARN dsp.ocr.worker.Worker - image http://files.microscan.com/Technology/OCR/ocr_font_examples.jpg ended with PermanentError[description=host not found]
+2026-11-15 17:00:21.774 [processing-1] INFO dsp.ocr.worker.Worker - image 1e96acb4-2f9a-4f3f-ad9e-8a8a7030b395 line 10: permanent error, download 6 ms, no ocr
+2026-11-15 17:00:21.890 [processing-2] INFO dsp.ocr.worker.Worker - image 1e96acb4-2f9a-4f3f-ad9e-8a8a7030b395 line 23: success, download 26 ms, ocr 851 ms
+2026-11-15 17:00:22.034 [processing-2] WARN dsp.ocr.worker.Worker - image http://www.barcodesoft.com/barcode-image/ocramapping.jpg ended with PermanentError[description=HTTP 404]
+2026-11-15 17:00:22.034 [processing-2] INFO dsp.ocr.worker.Worker - image 1e96acb4-2f9a-4f3f-ad9e-8a8a7030b395 line 24: permanent error, download 82 ms, no ocr
+2026-11-15 17:00:22.343 [processing-1] INFO dsp.ocr.worker.Worker - image 1e96acb4-2f9a-4f3f-ad9e-8a8a7030b395 line 20: success, download 155 ms, ocr 384 ms
+2026-11-15 17:00:23.081 [processing-2] INFO dsp.ocr.worker.Worker - image 1e96acb4-2f9a-4f3f-ad9e-8a8a7030b395 line 16: success, download 14 ms, ocr 980 ms
+2026-11-15 17:00:23.428 [processing-2] INFO dsp.ocr.worker.Worker - image 1e96acb4-2f9a-4f3f-ad9e-8a8a7030b395 line 22: success, download 85 ms, ocr 176 ms
+2026-11-15 17:00:23.567 [processing-1] INFO dsp.ocr.worker.Worker - image 1e96acb4-2f9a-4f3f-ad9e-8a8a7030b395 line 21: success, download 80 ms, ocr 1079 ms
+2026-11-15 17:05:59.553 [main] ERROR dsp.ocr.worker.Worker - the worker stops: the worker queue or the results queue does not exist: the queues of its manager are gone
+2026-11-15 17:05:59.553 [processing-2] ERROR dsp.ocr.worker.Worker - stopping: the worker queue or the results queue does not exist: the queues of its manager are gone (the receive failed)
+2026-11-15 17:05:59.553 [processing-1] ERROR dsp.ocr.worker.Worker - stopping: the worker queue or the results queue does not exist: the queues of its manager are gone (the receive failed)

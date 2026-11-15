@@ -235,6 +235,8 @@ What **does** limit it:
 - **SQS.** One response queue per client; a limit on the number of queues in an account was not checked (0001, `docs/open-questions.md`). The manager sends one `SendMessage` per link; `SendMessageBatch` would cut that by 10 (0022, `docs/improvements.md`).
 - **One region.** Deployment across two regions (a cap of 18) is a possible improvement (0009, `docs/improvements.md`).
 
+What we did measure on EC2 is small: three clients at once gave three managers and three workers, 6 instances, under the cap of 9 (`docs/experiments/three-managers.md`). It shows that the managers are interchangeable and that clients that start together do not interfere; it says nothing about thousands of clients.
+
 So 2 million clients behave like 1 million: twice the queues and calls, and the same cap. 1 billion is the same again: the design has no per-client state at the manager beyond its active tasks, but the account limits (instances, API rate, queues) would stop it long before. The design scales out wherever the account lets it launch more instances.
 
 ### 5.3 Persistence and failures
@@ -290,7 +292,11 @@ Where we deliberately do **not**:
 - A manager serves several tasks in parallel: one worker queue holds the image tasks of all of them, and the results are matched by task ID and line number (0003, 0005, 0022).
 - A client that joins a manager is served with the `worker-files-n` of the client that launched it (0004).
 
-**Tested:** two clients at the same time against one manager and two workers, all on one computer with real SQS and S3: both tasks were active in the manager at the same time, on two threads, and both outputs were correct; then client B's `terminate` shut the manager and the workers down (`docs/experiments/local-integration.md`). **Not yet tested on EC2:** two clients at once, and 2 or 3 managers at once (`docs/open-questions.md`); section 6.3 has the recipe.
+**Tested on one computer:** two clients at the same time against one manager and two workers, with real SQS and S3: both tasks were active in the manager at the same time, on two threads, and both outputs were correct; then client B's `terminate` shut the manager and the workers down (`docs/experiments/local-integration.md`).
+
+**Tested on EC2:** three clients at the same time, each with `manager-clients-n` = 1 and `worker-files-n` = 25. They gave three managers, each with one worker, and every task was handled by exactly one manager; all the instances ended `terminated` (section 6.3, `docs/experiments/three-managers.md`). The clients did not share one manager here, since each launched its own.
+
+**Not tested on EC2:** two or more clients served by one manager at the same time (`manager-clients-n` of 2 or more), and a `terminate` with several managers running (`docs/open-questions.md`).
 
 ### 5.6 Termination
 
@@ -353,7 +359,7 @@ The assignment allows us to assume that there are no races between clients (assi
 
 - **Two clients, one booting manager.** A manager writes its own tags only when its process starts, about a minute after its launch (53 seconds in `docs/experiments/ec2-manager-start.md`). In that window a second client would find no manager and launch another. So the launching client sets the tags `starting`, 1 client, its capacity and a heartbeat **in the launch request itself**: the instance is never seen without them, and a starting manager is considered live for 3 minutes (0002).
 - **Why 1 client and not 0:** with `manager-clients-n` = 1, a second client would see a free slot in a manager that is going to take only the first task (0002).
-- **Two clients that read the tags at the same moment**, before either has launched, both launch a manager. This is allowed (0015): both managers read the same shared input queue, each takes a task, and a manager that gets no task shuts down after 5 minutes with no clients (0001, 0008). Not tested on EC2.
+- **Two clients that read the tags at the same moment**, before either has launched, both launch a manager. This is allowed (0015): both managers read the same shared input queue, each takes a task, and a manager that gets no task shuts down after 5 minutes with no clients (0001, 0008). **This happened on EC2** with three clients that started within 6 seconds: all three read the tags before any manager was launched, all three uploaded the JARs at the same time, and each launched its own manager, 16 seconds apart at most. Each manager took one task and nothing went past the cap; the most instances at one moment was 6 (section 6.3, `docs/experiments/three-managers.md`). In that run every manager got a task, so the case of a manager with no task was not exercised.
 - **The count against the cap** is made right before every launch, one instance per launch call, so the count is never older than one launch (0003). Still, two launchers that count at the same moment can each see the same free slot and each launch into it. The assignment allows us to assume that there are no such races between clients (assignment p. 8), so we did not add a lock; we documented it, and recommend a cap of 9, with which the overshoot stays far below 20 (section 2; 0003, "Two launchers that count at the same moment"). The assumption is about clients: a client and a manager, or two managers, can also count at the same moment, and with a cap of 9 that too stays far below 20.
 - **The shared input queue and the bucket** are created by any client that does not find them; creating the bucket again is not an error (`docs/experiments/aws-environment-test.md`).
 
@@ -378,16 +384,19 @@ Chosen: Tesseract 5.5.3 through bytedeco, with native libraries for `windows-x86
 
 ### 6.3 Demonstrating three managers in parallel
 
-The staff may run 2 or 3 managers at once (0015). To show three, recipe (`docs/roadmap.md`, item 12; **not run yet**):
+The staff may run 2 or 3 managers at once (0015). **We ran three managers in the cloud**, on 2026-11-15 (`docs/experiments/three-managers.md`, logs in `docs/experiments/three-managers/`). The recipe (`docs/roadmap.md`, item 12), and what happened:
 
-- Run three clients at the same time, each with `manager-clients-n` = 1 and `worker-files-n` larger than the number of lines of its input file (25 for the sample file of 24 lines; any n above 24 gives the same result).
-- With `manager-clients-n` = 1, a manager that serves one client is full, so the second and the third client find no available manager, and each launches its own (0002, 0004).
-- With n larger than the number of lines, m = ceil(24 / 25) = 1, so each manager launches one worker: 3 managers and 3 workers, 6 instances under the cap of 9 (0003).
+- Run three clients at the same time, each with `manager-clients-n` = 1 and `worker-files-n` larger than the number of lines of its input file (25 for the sample file of 24 lines; any n above 24 gives the same result). We ran exactly this, on `samples/input-example.txt`, with no `terminate`.
+- **Result:** 3 managers, each with exactly one worker, all `t3.small`: 6 instances, and 6 was the most that ran at one moment (computed from the launch and termination times of EC2). Each manager took exactly one of the three tasks, and each worker processed all 24 lines of its manager's task. Every instance ended `terminated`, and none was left in `us-east-1` or `us-west-2`.
+- **Why three managers.** The three clients started within 6 seconds, and each read the managers' tags before anyone had launched a manager, so each found none and launched its own. This is the case of "two clients that read the tags at the same moment" (section 6.1), and not the case of a full manager. All three also uploaded the JARs to `jars/` at the same time. With `manager-clients-n` = 1, a client that reads the tags later finds a manager that is full (`starting` with 1 client, capacity 1) and launches its own as well (0002, 0004); that order was not the one that ran.
+- With n larger than the number of lines, m = ceil(24 / 25) = 1, so each manager launches one worker: 3 managers and 3 workers, 6 instances under the cap of 9 (0003). This is what the logs show.
+- **The managers shut down by themselves.** There was no `terminate`: each manager shut down 320 to 329 seconds after its last task, by the rule of no clients for 5 minutes (0008), terminated its worker, and ended.
+- **The output.** All three clients were given the same output file, by a mistake in the run, so they wrote it a few seconds apart. The file that is left is whole and byte-identical to `samples/output-sample.html`, the output of the run of section 3. That is also a check of 0019 (a temporary file, then a rename) in a real situation. The outputs of the other two clients were overwritten, so they were not compared.
 - **Why a small n can prevent the third manager:**
   - The per-manager worker cap is 6, and it reserves a slot for only one more manager with one worker (0003).
   - With n = 1, the first manager launches min(24, 6, free slots) = 6 workers: 7 instances. The second manager is the 8th instance and takes the last slot for its worker: 9.
   - A third client then finds the cap full, reports that the system is full, and exits (0003).
-  - Whether that happens depends on timing. With a large n the total stays at 6 whatever the timing, so the demonstration is repeatable.
+  - Whether that happens depends on timing. With a large n the total stays at 6 whatever the timing, so the demonstration is repeatable. We did not run the recipe with n = 1.
 
 ### 6.4 The AWS Academy environment, checked before the code
 
