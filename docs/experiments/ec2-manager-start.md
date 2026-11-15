@@ -24,3 +24,15 @@ Date: 2026-11-14. Region `us-east-1`, SDK 2.57.0, image `ocr-base-v2` (`ami-0247
 
 - The EC2 side of the manager works: the instance ID from the metadata service and the `LaunchTime` from EC2 (the log names both), the tags of 0002, the heartbeat, the credentials from the instance profile, and the shutdown on `terminate` that ends with the instance `terminated` and its log in S3.
 - The launch time and the `terminate`'s send time are both on the AWS clock: the message sent at 21:45:35 was taken as sent after the launch.
+
+# A terminate sent while the instance boots (task 7.2)
+
+Date: 2026-11-15. Same setup as above, approved by the student. Test: `ManagerOnEc2AwsTest.aTerminateSentWhileTheInstanceBootsShutsTheManagerDown`, run id `m2-47324d4f`, ONE instance, `i-00fa9cc8c24ea4be1`.
+
+- The client's step launched the manager; the test then created the shared input queue (as the client does at its startup) and sent a `terminate` at once, before the instance had started its process.
+- The manager's log (`logs/manager-i-00fa9cc8c24ea4be1.log`):
+  - `started at 2026-11-15T07:04:17Z on the instance i-00fa9cc8c24ea4be1` (the `LaunchTime` from EC2, 07:04:17Z), and the process started at 07:04:55.
+  - `a terminate message of client ... was sent at 2026-11-15T07:04:17.733Z, after the launch at 2026-11-15T07:04:17Z; the manager shuts down` (07:05:07).
+  - `the manager shuts down: it receives no new task and waits for the tasks it has`, then `the manager has shut down` at 07:05:12.
+- The instance became `terminated`. The test took 140.5 seconds. After it: the manager's worker queue and results queue were deleted (no `dsp-ocr-worker-*`, `dsp-ocr-results-*` or `dsp-ocr-response-*` queue, no object under `tasks/`), a read of every instance in both regions found none that is not `terminated`, and `mvnw.cmd -Paws-leftovers verify` passed.
+- Meaning: the rule of 0008 works on EC2. A `terminate` sent after the launch request returned is taken as sent after the launch, and the manager shuts down. Note on the margin: `LaunchTime` has a precision of one second, so the send time was 0.733 seconds after the floor of the launch time. The send is always after the launch request has returned, but a clock difference of a second between SQS and EC2 would turn it into a message that is ignored: the manager compares the send time with the `LaunchTime` with no tolerance (`InputLoop.handleTerminate`, `sentTime.isBefore(launchTime)`), as the `manager` delta says ("A message sent at the launch time itself counts as sent after it"). In this run, and in 7.1, the clocks agreed.

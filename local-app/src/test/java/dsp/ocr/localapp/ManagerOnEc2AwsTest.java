@@ -140,6 +140,64 @@ class ManagerOnEc2AwsTest {
         }
     }
 
+    /**
+     * Task 7.2 (0008, the {@code manager} delta): a {@code terminate} sent right after the launch request returns, while the
+     * instance is still booting, is taken as sent after the launch (its SQS send time is after the instance's
+     * {@code LaunchTime}, both by the AWS clock). The manager starts, receives it, and shuts down: its two queues are deleted,
+     * its log has the shutdown, and its instance ends {@code terminated}. ONE instance.
+     */
+    @Test
+    void aTerminateSentWhileTheInstanceBootsShutsTheManagerDown() throws Exception {
+        Path settingsFile = Path.of(System.getProperty("settings.file"));
+        Settings fromFile = SettingsLoader.fromFile(settingsFile);
+        Settings settings = new Settings(fromFile.awsRegion(), fromFile.s3Bucket(), fromFile.amiId(),
+                fromFile.managerInstanceType(), fromFile.workerInstanceType(), 4);
+        Path dist = settingsFile.getParent().getParent().resolve("dist");
+        String runId = "m2-" + UUID.randomUUID().toString().substring(0, 8);
+
+        try (Ec2TestRun run = Ec2TestRun.create(runId);
+             SqsClient sqs = AwsClients.sqs(settings, CredentialsSource.CREDENTIALS_FILE);
+             S3Client s3 = AwsClients.s3(settings, CredentialsSource.CREDENTIALS_FILE);
+             Ec2Client ec2 = AwsClients.ec2(settings, CredentialsSource.CREDENTIALS_FILE)) {
+            System.out.println("ManagerOnEc2AwsTest(boot): runId=" + runId + " ami=" + settings.amiId() + " cap=" + settings.instancesGlobalCap());
+            Instances instances = new Instances(ec2);
+            Queues queues = new Queues(sqs);
+            Storage storage = new Storage(s3);
+            checkBefore(sqs, instances, run);
+
+            ClientAws aws = new ClientAws(queues, storage, QueueNames.SYSTEM, settings.s3Bucket(), settings.awsRegion());
+            ClientEc2 clientEc2 = new ClientEc2(instances, new Launcher(ec2, instances, settings, run.tags()),
+                    new JarUpload(storage, settings.s3Bucket(), dist), settings, Clock.systemUTC());
+            LocalAppArguments args = LocalAppArguments.parse(
+                    new String[] {Files.writeString(dir.resolve("unused.txt"), "http://x/1.png\n").toString(), "out.html", "2", "5"});
+            TaskRun client = new TaskRun(args, aws, clientEc2, UUID.randomUUID(), Sleeper.THREAD,
+                    new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8), RunLog.SLF4J);
+            client.ensureManager();
+
+            // The terminate goes to the shared input queue at once: the client creates it as at its own startup.
+            String inputQueue = queues.createInputQueue(QueueNames.SYSTEM);
+            queues.send(inputQueue, new Terminate(UUID.randomUUID()));
+            Instances.Found launched = onlyInstanceOfTheRun(instances, runId);
+            String id = launched.id();
+            System.out.println("ManagerOnEc2AwsTest(boot): launched " + id + " (" + launched.state() + "), terminate sent at once");
+
+            waitUntil(WAIT_FOR_START.plus(WAIT_FOR_END), "the instance becomes terminated",
+                    () -> "terminated".equals(read(instances, runId, id).state()));
+            System.out.println("ManagerOnEc2AwsTest(boot): " + id + " is terminated");
+
+            String key = "logs/manager-" + id + ".log";
+            String log = new String(storage.readBytes(new S3Location(settings.s3Bucket(), key)).orElseThrow(
+                    () -> new AssertionError("no log at " + key)), StandardCharsets.UTF_8);
+            System.out.println("ManagerOnEc2AwsTest(boot): ===== " + key + " =====\n" + log + "===== end of the log =====");
+            assertTrue(log.contains("after the launch at"), "the terminate was taken as sent after the launch");
+            assertTrue(!log.contains("it is deleted and ignored"), "the terminate was not ignored");
+            assertTrue(log.contains("the manager has shut down"), "the log has the shutdown");
+
+            // The manager's two queues are gone, and nothing else of the run is left in the queues or under tasks/.
+            checkAfter(sqs, s3, settings);
+        }
+    }
+
     // ---- P2
 
     private static void checkBefore(SqsClient sqs, Instances instances, Ec2TestRun run) {
