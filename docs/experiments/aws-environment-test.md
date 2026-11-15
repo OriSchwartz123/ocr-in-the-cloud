@@ -122,3 +122,9 @@ Date: 2026-11-14. Region `us-east-1`, SDK 2.57.0, credentials from the standard 
 - `SentTimestamp` of a received message is the time SQS accepted it, to the millisecond, and it is the same on every receive. In `QueuesAwsTest`, a message that the computer sent between 12:52:33.868Z and 12:52:34.065Z had the send time 12:52:34.046Z; the second message, sent 1.1 seconds later, had 12:52:35.303Z. The computer's clock and SQS's agreed to within the length of the call on this computer.
 - A `terminate` sent 3 seconds before the manager started: the manager's log said `sent at 2026-11-14T12:53:07.752Z, before the launch at 2026-11-14T12:53:10.782Z` (a difference of 3.03 seconds), deleted the message, ignored it, and went on to serve a task (0008, 0022).
 - Meaning: on this computer the rule of the send time against the start of the process works with a difference of 3 seconds. The two clocks are different ones (SQS's and the computer's); on EC2 `ec2-deployment` takes the launch time of the instance (0022, "The launch time").
+
+### `LabInstanceProfile` through the product: a missing input file (P4 of `ec2-deployment`, task 7.3)
+
+- Done on 2026-11-15, on EC2, with the manager running under `LabInstanceProfile`: a task whose input file key does not exist was sent to the shared input queue.
+- Found: the manager ended it with a done message with `input file not found: <bucket>/tasks/<task ID>/input.txt`, and went on to serve the other task. It did not exit on `AccessDenied`.
+- Meaning: with the instance profile, S3 answers a missing key as it does with the credentials file, so the reading of a missing input file (0022) and 0020 need no change. The run is in `docs/experiments/ec2-full-run.md`.
