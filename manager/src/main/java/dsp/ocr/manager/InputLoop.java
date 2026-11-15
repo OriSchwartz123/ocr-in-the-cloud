@@ -57,6 +57,8 @@ final class InputLoop implements Runnable {
             boolean placeKept = false;
             try {
                 Optional<Received> received;
+                // The place of the long poll belongs to no task: the shutdown does not wait for it (0008).
+                tasks.pollStarted();
                 try {
                     // The shared input queue carries new tasks and terminate messages; any other type is deleted (0012).
                     received = queues.receive(inputQueueUrl, NewTask.class, Terminate.class);
@@ -65,12 +67,18 @@ final class InputLoop implements Runnable {
                         return;
                     }
                     continue;
+                } finally {
+                    tasks.pollEnded();
                 }
                 if (received.isEmpty()) {
                     continue;
                 }
                 Message message = received.get().message();
-                if (message instanceof NewTask newTask) {
+                if (message instanceof NewTask newTask && stop.isShutdownRequested()) {
+                    // The long poll began before the shutdown did: "stops receiving" holds (0008, 0022). The task goes back to
+                    // the queue at once, for another manager; its place is freed by the finally below.
+                    releaseNewTask(newTask, received.get());
+                } else if (message instanceof NewTask newTask) {
                     placeKept = true; // the place now belongs to the task; the start job or the end of the task gives it back
                     accept(newTask, received.get());
                 } else if (message instanceof Terminate terminate && handleTerminate(terminate, received.get())) {
@@ -80,6 +88,22 @@ final class InputLoop implements Runnable {
                 if (!placeKept) {
                     tasks.releasePlace();
                 }
+            }
+        }
+    }
+
+    private void releaseNewTask(NewTask newTask, Received received) {
+        log.info("task " + newTask.taskId() + " was received after the shutdown started; it is released at once, for another manager");
+        try {
+            queues.release(inputQueueUrl, received.receiptHandle());
+        } catch (Throwable e) {
+            if (AwsErrors.isReceiptHandleCallError(e)) {
+                log.warn("releasing the task message: the receipt handle is no longer valid, a harmless race");
+            } else if (stop.stopIfWillNotChange(e, "the shared input queue")) {
+                log.error("stopping: " + stop.reason() + " (releasing the message of task " + newTask.taskId() + " failed)");
+            } else {
+                log.error("releasing the message of task " + newTask.taskId() + " failed (" + e.getClass().getName()
+                        + "); it returns by its visibility timeout", e);
             }
         }
     }
@@ -105,9 +129,11 @@ final class InputLoop implements Runnable {
             deleteTerminate(received);
             return false;
         }
-        log.info("a terminate message of client " + terminate.clientId() + " was sent at " + received.sentTime()
-                + ", after the launch at " + launchTime.get() + "; the manager shuts down");
-        stop.requestShutdown();
+        String why = "a terminate message of client " + terminate.clientId() + " was sent at " + received.sentTime()
+                + ", after the launch at " + launchTime.get();
+        if (!stop.requestShutdown(why)) {
+            log.info(why + "; the shutdown is already running because of: " + stop.shutdownTrigger());
+        }
         deleteTerminate(received);
         return true;
     }

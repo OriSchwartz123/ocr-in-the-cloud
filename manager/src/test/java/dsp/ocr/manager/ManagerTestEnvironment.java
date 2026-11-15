@@ -73,6 +73,8 @@ final class ManagerTestEnvironment {
     /** Long, so that the heartbeat and the scaling run only when a test asks for a round or sets a short interval. */
     volatile Duration heartbeatInterval = Duration.ofHours(1);
     volatile Duration scalingInterval = Duration.ofHours(1);
+    /** How long with no active task before the manager shuts down (0008): long, so that only the tests of that trigger set it. */
+    volatile Duration noClientsTime = Duration.ofHours(10);
 
     String inputQueue;
     String workerQueue;
@@ -141,7 +143,7 @@ final class ManagerTestEnvironment {
                     pauses.add(duration);
                     Thread.sleep(5);
                 },
-                log, extendInterval, 60, retryDelay, heartbeatInterval, scalingInterval);
+                log, extendInterval, 60, retryDelay, heartbeatInterval, scalingInterval, noClientsTime);
     }
 
     /** A client that makes a read of an input file wait for the gate, or fail, when the test asks; everything else goes through. */

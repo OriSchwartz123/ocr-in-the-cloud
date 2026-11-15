@@ -117,6 +117,14 @@ class ManagerArgumentsTest {
     }
 
     @Test
+    void theWorkersManagerInstanceArgumentIsRejectedByName() {
+        // scaling-and-lifecycle 3.1: manager.instance is only the worker's; "manager.instance.type" is a setting.
+        String message = errorOf(with("manager.instance=i-0abc123"));
+        assertTrue(message.contains("manager.instance"), message);
+        assertEquals("t3.small", ManagerArguments.parse(with()).settings().managerInstanceType());
+    }
+
+    @Test
     void aSecondEnvironmentArgumentFailsAndNamesIt() {
         assertTrue(errorOf(with("environment=local", "environment=ec2")).contains("environment"));
     }

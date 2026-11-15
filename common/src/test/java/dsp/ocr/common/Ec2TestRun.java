@@ -26,7 +26,7 @@ import software.amazon.awssdk.services.ec2.Ec2Client;
  */
 public final class Ec2TestRun implements AutoCloseable {
     /** The most instances that may exist in the region while a test runs (rule 1). */
-    public static final int MAX_INSTANCES_IN_A_TEST = 2;
+    public static final int MAX_INSTANCES_IN_A_TEST = 4;
     static final Duration PAUSE = Duration.ofSeconds(10);
 
     /** Waits between two looks at the instances. A local test gives one that records the pause and does not wait. */

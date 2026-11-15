@@ -94,6 +94,42 @@ class FakeEc2Test {
     }
 
     @Test
+    void aTerminationThatEc2EndsInTwoStepsPassesThroughShuttingDownAndNeverStopped() {
+        FakeEc2 ec2 = new FakeEc2();
+        ec2.setTerminationState("shutting-down");
+        String id = ec2.add("running", Map.of());
+        ec2.terminateInstances(r -> r.instanceIds(id));
+        assertEquals("shutting-down", ec2.stateOf(id));
+        ec2.setState(id, "terminated");
+        assertEquals("terminated", ec2.stateOf(id));
+        assertTrue(ec2.stopRequests.isEmpty());
+    }
+
+    @Test
+    void createTagsOnSeveralInstancesIsOneRequestAndTagsAll() {
+        FakeEc2 ec2 = new FakeEc2();
+        String a = ec2.add("running", Map.of());
+        String b = ec2.add("pending", Map.of());
+        String c = ec2.add("running", Map.of());
+        ec2.createTags(r -> r.resources(a, b, c).tags(Tag.builder().key("k").value("v").build()));
+        assertEquals(1, ec2.tagRequests.size());
+        assertEquals("v", ec2.tagsOf(a).get("k"));
+        assertEquals("v", ec2.tagsOf(b).get("k"));
+        assertEquals("v", ec2.tagsOf(c).get("k"));
+    }
+
+    @Test
+    void describeByIdGivesOnlyThatInstanceInAnyState() {
+        FakeEc2 ec2 = new FakeEc2();
+        String id = ec2.add("terminated", Map.of());
+        ec2.add("running", Map.of());
+        List<Instance> found = ec2.describeInstances(DescribeInstancesRequest.builder().instanceIds(id).build())
+                .reservations().stream().flatMap(r -> r.instances().stream()).toList();
+        assertEquals(1, found.size());
+        assertEquals(id, found.get(0).instanceId());
+    }
+
+    @Test
     void failNextThrowsOnceAndFailAfterSkipsCalls() {
         FakeEc2 ec2 = new FakeEc2();
         ec2.failNext("runInstances", Ec2Exception.builder().message("boom").build());

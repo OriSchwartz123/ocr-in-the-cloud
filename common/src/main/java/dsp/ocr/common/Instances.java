@@ -5,10 +5,12 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import software.amazon.awssdk.services.ec2.Ec2Client;
 import software.amazon.awssdk.services.ec2.model.CreateTagsRequest;
 import software.amazon.awssdk.services.ec2.model.DescribeInstancesRequest;
+import software.amazon.awssdk.services.ec2.model.Ec2Exception;
 import software.amazon.awssdk.services.ec2.model.Filter;
 import software.amazon.awssdk.services.ec2.model.Instance;
 import software.amazon.awssdk.services.ec2.model.Tag;
@@ -28,6 +30,8 @@ public final class Instances {
     public static final String HEARTBEAT = "dsp-ocr:heartbeat";
     /** Set by the tests against AWS only, so that a run's instances are found and terminated (rule 2). */
     public static final String TEST_RUN = "dsp-ocr:test-run";
+    /** Written on every manager by the client run with {@code terminate}, with the client ID as its value; never by a manager (0008). */
+    public static final String MARKED_FOR_SHUTDOWN = "dsp-ocr:marked-for-shutdown";
     public static final String NAME = "Name";
 
     public static final String ROLE_MANAGER = "manager";
@@ -35,6 +39,9 @@ public final class Instances {
 
     /** Every state but {@code terminated}: an instance in these states holds a place under the cap (0003). */
     static final List<String> COUNTED_STATES = List.of("pending", "running", "shutting-down", "stopping", "stopped");
+
+    /** The code that EC2 gives for an instance ID it no longer knows. */
+    private static final String NOT_FOUND = "InvalidInstanceID.NotFound";
 
     /** An instance as read from EC2. */
     public record Found(String id, String state, Map<String, String> tags, Instant launchTime) {
@@ -91,10 +98,33 @@ public final class Instances {
         return found.get(0).launchTime();
     }
 
+    /**
+     * One instance by its ID, in any state ({@code terminated} included, which EC2 lists for about an hour), or empty if EC2
+     * no longer lists it (0008: the worker's watch and the manager's read of its own tags).
+     */
+    public Optional<Found> byId(String instanceId) {
+        try {
+            return ids(instanceId).stream().findFirst();
+        } catch (Ec2Exception e) {
+            if (e.awsErrorDetails() != null && NOT_FOUND.equals(e.awsErrorDetails().errorCode())) {
+                return Optional.empty();
+            }
+            throw e;
+        }
+    }
+
     /** Writes the tags to one instance in one call, overwriting those that exist. */
     public void tag(String instanceId, Map<String, String> tags) {
+        tag(List.of(instanceId), tags);
+    }
+
+    /** Writes the tags to several instances in one call (the client's marking, 0008). No call for an empty list. */
+    public void tag(Collection<String> instanceIds, Map<String, String> tags) {
+        if (instanceIds.isEmpty()) {
+            return;
+        }
         List<Tag> list = tags.entrySet().stream().map(e -> Tag.builder().key(e.getKey()).value(e.getValue()).build()).toList();
-        ec2.createTags(CreateTagsRequest.builder().resources(instanceId).tags(list).build());
+        ec2.createTags(CreateTagsRequest.builder().resources(instanceIds).tags(list).build());
     }
 
     /** Terminates the instances; never stops them (rule 2). No call for an empty list. */

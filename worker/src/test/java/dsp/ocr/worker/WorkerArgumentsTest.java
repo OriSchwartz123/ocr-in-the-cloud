@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 class WorkerArgumentsTest {
     static final String WORKER_QUEUE = "queue.worker=https://sqs.us-east-1.amazonaws.com/123456789012/q-w";
     static final String RESULTS_QUEUE = "queue.results=https://sqs.us-east-1.amazonaws.com/123456789012/q-r";
+    static final String MANAGER_INSTANCE = "manager.instance=i-0abc123def4567890";
 
     /** The six settings only. */
     static String[] settingsOnly(String... extra) {
@@ -24,9 +25,9 @@ class WorkerArgumentsTest {
         return args.toArray(new String[0]);
     }
 
-    /** The six settings and the two queue URLs (worker-loop), and the given arguments. */
+    /** The six settings, the two queue URLs (worker-loop), the manager's instance (0008), and the given arguments. */
     static String[] with(String... extra) {
-        List<String> args = new ArrayList<>(List.of(WORKER_QUEUE, RESULTS_QUEUE));
+        List<String> args = new ArrayList<>(List.of(WORKER_QUEUE, RESULTS_QUEUE, MANAGER_INSTANCE));
         args.addAll(List.of(extra));
         return settingsOnly(args.toArray(new String[0]));
     }
@@ -38,8 +39,6 @@ class WorkerArgumentsTest {
     @Test
     void theManagersOwnNArgumentsAreRejectedByName() {
         assertTrue(errorOf("ocr.tessdata=/a", "manager.clients.n=1").contains("manager.clients.n"));
-        // ec2-deployment, task 4.1: the manager's environment argument is not the worker's
-        assertTrue(errorOf("ocr.tessdata=/a", "environment=local").contains("environment"));
         assertTrue(errorOf("ocr.tessdata=/a", "worker.files.n=1").contains("worker.files.n"));
     }
 
@@ -133,7 +132,7 @@ class WorkerArgumentsTest {
 
     @Test
     void aQueueUrlWithAnUnderscoreInTheNameIsAccepted() {
-        WorkerArguments a = WorkerArguments.parse(settingsOnly("ocr.tessdata=/a", RESULTS_QUEUE,
+        WorkerArguments a = WorkerArguments.parse(settingsOnly("ocr.tessdata=/a", RESULTS_QUEUE, MANAGER_INSTANCE,
                 "queue.worker=https://sqs.us-east-1.amazonaws.com/123456789012/dsp-ocr-test_1-worker"));
         assertTrue(a.workerQueueUrl().endsWith("dsp-ocr-test_1-worker"));
     }
@@ -157,5 +156,67 @@ class WorkerArgumentsTest {
         values.put("queue.worker", "https://x/q");
         String message = assertThrows(SettingsException.class, () -> dsp.ocr.common.Settings.fromMap(values)).getMessage();
         assertTrue(message.contains("queue.worker"), message);
+    }
+
+    // ---- manager.instance and environment (scaling-and-lifecycle 3.1; 0008, 0022)
+
+    @Test
+    void theManagersInstanceIsKeptAndTheDefaultIsEc2() {
+        WorkerArguments a = WorkerArguments.parse(with("ocr.tessdata=/a"));
+        assertEquals("i-0abc123def4567890", a.managerInstance());
+        assertEquals(WorkerArguments.Location.EC2, a.location());
+    }
+
+    @Test
+    void aMissingManagerInstanceOnEc2FailsAndNamesIt() {
+        String message = errorOfExactly(settingsOnly("ocr.tessdata=/a", WORKER_QUEUE, RESULTS_QUEUE));
+        assertTrue(message.contains("manager.instance"), message);
+        assertTrue(errorOfExactly(settingsOnly("ocr.tessdata=/a", WORKER_QUEUE, RESULTS_QUEUE, "environment=ec2"))
+                .contains("manager.instance"));
+    }
+
+    @Test
+    void aLocalWorkerNeedsNoManagerInstance() {
+        WorkerArguments a = WorkerArguments.parse(settingsOnly("ocr.tessdata=/a", WORKER_QUEUE, RESULTS_QUEUE, "environment=local"));
+        assertEquals(WorkerArguments.Location.LOCAL, a.location());
+        assertEquals(null, a.managerInstance());
+    }
+
+    @Test
+    void anotherEnvironmentValueFailsAndNamesTheArgumentAndTheTwoValuesButNotTheValue() {
+        String message = errorOf("ocr.tessdata=/a", "environment=cloud-SECRETLOOKING");
+        assertTrue(message.contains("environment") && message.contains("ec2") && message.contains("local"), message);
+        assertFalse(message.contains("SECRETLOOKING"), message);
+    }
+
+    @Test
+    void aSecondEnvironmentOrManagerInstanceFails() {
+        assertTrue(errorOf("ocr.tessdata=/a", "environment=local", "environment=ec2").contains("environment"));
+        assertTrue(errorOf("ocr.tessdata=/a", "manager.instance=i-0bbb").contains("manager.instance"));
+    }
+
+    @Test
+    void aManagerInstanceWithAnUnsafeCharacterFailsAndNamesTheArgument() {
+        assertTrue(errorOfExactly(settingsOnly("ocr.tessdata=/a", WORKER_QUEUE, RESULTS_QUEUE, "manager.instance=i 0abc"))
+                .contains("manager.instance"));
+        assertTrue(errorOfExactly(settingsOnly("ocr.tessdata=/a", WORKER_QUEUE, RESULTS_QUEUE, "manager.instance="))
+                .contains("manager.instance"));
+    }
+
+    @Test
+    void theInstanceTypeSettingIsNotTakenForTheManagerInstanceArgument() {
+        // "manager.instance.type" is one of the six settings and starts with the same letters as "manager.instance".
+        WorkerArguments a = WorkerArguments.parse(with("ocr.tessdata=/a"));
+        assertEquals("t3.small", a.settings().managerInstanceType());
+    }
+
+    @Test
+    void theSettingsFileRejectsManagerInstanceAsUnknown() {
+        java.util.Map<String, String> values = new java.util.LinkedHashMap<>(dsp.ocr.common.Settings.fromMap(
+                java.util.Map.of("aws.region", "us-east-1", "s3.bucket", "b", "ami.id", "a", "manager.instance.type", "m",
+                        "worker.instance.type", "w", "instances.global.cap", "9")).toMap());
+        values.put("manager.instance", "i-0abc");
+        String message = assertThrows(SettingsException.class, () -> dsp.ocr.common.Settings.fromMap(values)).getMessage();
+        assertTrue(message.contains("manager.instance"), message);
     }
 }

@@ -41,10 +41,43 @@ final class TestEc2 {
     }
 
     static ClientEc2 over(FakeEc2 ec2, FakeS3 s3, String bucket, int cap, Path jarFolder) {
+        return over(ec2, s3, bucket, cap, jarFolder, CLOCK);
+    }
+
+    /** With a clock of the test's own, which a test can advance: the safety net judges time by it (0008). */
+    static ClientEc2 over(FakeEc2 ec2, FakeS3 s3, String bucket, int cap, Path jarFolder, Clock clock) {
         Settings settings = settings(bucket, cap);
         Instances instances = new Instances(ec2);
         return new ClientEc2(instances, new Launcher(ec2, instances, settings, Map.of()),
-                new JarUpload(new Storage(s3), bucket, jarFolder), settings, CLOCK);
+                new JarUpload(new Storage(s3), bucket, jarFolder), settings, clock);
+    }
+
+    /** A clock that only moves when the test says so. */
+    static final class MutableClock extends Clock {
+        private volatile Instant now;
+
+        MutableClock(Instant start) {
+            this.now = start;
+        }
+
+        void advance(java.time.Duration time) {
+            now = now.plus(time);
+        }
+
+        @Override
+        public java.time.ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(java.time.ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
     }
 
     /** For the tests that must never launch: an available manager, and a folder of JARs that does not exist. */

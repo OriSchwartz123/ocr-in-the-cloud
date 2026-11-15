@@ -267,6 +267,13 @@ final class TaskJobs {
         if (stop.isStopped() || tasks.get(task.id) != task) {
             return;
         }
+        if (tasks.holdingFinishes() && !task.finishReleased) {
+            // A shutdown is running (0008): the results are all here, and the summary file and the done message wait until
+            // the workers are terminated. The shutdown releases this job then.
+            task.resultsComplete = true;
+            log.info("task " + task.id + ": every result has arrived; its summary file and done message wait for the shutdown");
+            return;
+        }
         S3Location summary = new S3Location(bucket, "tasks/" + task.id + "/summary.jsonl");
         try {
             storage.uploadText(summary, summaryText(task));
@@ -286,6 +293,17 @@ final class TaskJobs {
         deleteTaskMessage(task.receiptHandle(), "task " + task.id);
         tasks.end(task.id);
         log.info("task " + task.id + " finished");
+    }
+
+    /**
+     * The shutdown has terminated the workers (0008): every active task may now write its summary file and send its done
+     * message, each in its own sequence as usual.
+     */
+    void releaseFinishes() {
+        for (Task task : tasks.activeTasks()) {
+            task.finishReleased = true;
+            actors.submit(task.id, () -> finish(task));
+        }
     }
 
     private String summaryText(Task task) {

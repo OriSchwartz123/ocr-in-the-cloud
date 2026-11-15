@@ -135,8 +135,8 @@ A worker on EC2 SHALL read its manager's instance every 30 seconds, and SHALL ju
 - **THEN** the worker goes on, and counts no miss
 
 #### Scenario: Three reads with no change
-- **WHEN** three consecutive reads find the same heartbeat value
-- **THEN** the worker judges its manager dead
+- **WHEN** one read has set the heartbeat value, and the next three consecutive reads find the same value
+- **THEN** the worker judges its manager dead, and it does not before the third of those reads
 
 ### Requirement: A manager instance that has ended is dead at once
 

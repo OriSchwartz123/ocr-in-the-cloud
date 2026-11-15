@@ -36,6 +36,8 @@ import software.amazon.awssdk.awscore.exception.AwsServiceException;
 final class TaskRun {
     /** The pause after a failed round of the waiting loop (0020). */
     static final Duration RETRY_PAUSE = Duration.ofSeconds(20);
+    /** The safety net reads the managers at most this often while the client waits (0008, "The client's safety net"). */
+    static final Duration SAFETY_NET_INTERVAL = Duration.ofMinutes(1);
     /** The longest body in the log line of another task's done message (0012). */
     private static final int MAX_BODY_CHARS = 500;
 
@@ -52,6 +54,10 @@ final class TaskRun {
     private String inputQueueUrl;      // known after the shared input queue was created
     private String responseQueueUrl;
     private boolean outputWritten;
+    /** Set when sending {@code terminate} stopped on an access failure: the managers are not marked either (0020). */
+    private boolean terminateStoppedByAccess;
+    /** The last time the safety net read the managers, by the client's clock (0008). */
+    private Instant lastSafetyCheck;
 
     TaskRun(LocalAppArguments args, ClientAws aws, ClientEc2 ec2, UUID taskId, Sleeper sleeper, PrintStream err, RunLog log) {
         this.args = args;
@@ -94,9 +100,14 @@ final class TaskRun {
             status = 1;
             printFailure(e);
         }
-        // terminate at the end, whatever failed, unless the credentials expired (0020).
-        if (args.terminate() && !expired && !sendTerminate()) {
-            status = 1;
+        // terminate at the end, whatever failed, unless the credentials expired (0020): the message, and then the mark on every
+        // manager, also when the message could not be sent, unless that was an access failure (0008).
+        if (args.terminate() && !expired) {
+            boolean sent = sendTerminate();
+            boolean marked = terminateStoppedByAccess || markManagers();
+            if (!sent || !marked) {
+                status = 1;
+            }
         }
         return status;
     }
@@ -166,18 +177,8 @@ final class TaskRun {
         }
         List<String> uploaded = step("uploading the JARs", () -> ec2.jars().uploadIfNeeded());
         log.info().accept("task " + taskId + ": no manager is available; uploaded the JARs " + uploaded);
-        Map<String, String> tags = Map.of(
-                Instances.ROLE, Instances.ROLE_MANAGER,
-                Instances.NAME, "dsp-ocr manager",
-                Instances.STATUS, "starting",
-                Instances.HEARTBEAT, now.toString(),
-                Instances.CAPACITY, Integer.toString(args.managerClientsN()),
-                Instances.CLIENTS, "1");
-        String script = UserData.forManager(ec2.settings(), args.managerClientsN(), args.workerFilesN());
         try {
-            String id = step("launching the manager",
-                    () -> ec2.launcher().launch(ec2.settings().managerInstanceType(), Launcher.CreditMode.STANDARD, tags, script));
-            log.info().accept("task " + taskId + ": launched the manager " + id);
+            launchManager(now);
         } catch (StepFailure e) {
             deleteResponseQueueAndFolder();
             if (e.getCause() instanceof Launcher.CapReachedException full) {
@@ -189,13 +190,70 @@ final class TaskRun {
         }
     }
 
+    /**
+     * Launches one manager through the one launcher, which counts and refuses at the cap, marked {@code starting} with this
+     * client as its one client (0002). Used at startup and by the safety net. Throws a {@link StepFailure} whose cause is a
+     * {@code CapReachedException} when the system is full.
+     */
+    private String launchManager(Instant now) {
+        Map<String, String> tags = Map.of(
+                Instances.ROLE, Instances.ROLE_MANAGER,
+                Instances.NAME, "dsp-ocr manager",
+                Instances.STATUS, "starting",
+                Instances.HEARTBEAT, now.toString(),
+                Instances.CAPACITY, Integer.toString(args.managerClientsN()),
+                Instances.CLIENTS, "1");
+        String script = UserData.forManager(ec2.settings(), args.managerClientsN(), args.workerFilesN());
+        String id = step("launching the manager",
+                () -> ec2.launcher().launch(ec2.settings().managerInstanceType(), Launcher.CreditMode.STANDARD, tags, script));
+        log.info().accept("task " + taskId + ": launched the manager " + id);
+        return id;
+    }
+
+    // ---- the safety net (0008, "The client's safety net")
+
+    /**
+     * Between two receives, at most once a minute by the client's clock: reads the managers, and if none is live, uploads the
+     * JARs if needed and launches one as at startup. A launch that cannot be made (the cap is full, or the launch failed) is
+     * logged and the client goes on waiting, and the next check tries again: the task is already in the shared input queue.
+     * A failed read of the managers is a failed round of the waiting loop (0020); an access failure stops the client.
+     */
+    private void safetyNet() {
+        Instant now = ec2.clock().instant();
+        if (lastSafetyCheck != null && now.isBefore(lastSafetyCheck.plus(SAFETY_NET_INTERVAL))) {
+            return;
+        }
+        lastSafetyCheck = now;
+        List<Instances.Found> managers = step("reading the tags of the managers", () -> ec2.instances().managers());
+        for (Instances.Found manager : managers) {
+            if (ManagerAvailability.live(manager, now)) {
+                return;
+            }
+        }
+        log.warn().accept("task " + taskId + ": no live manager; the safety net launches one");
+        try {
+            step("uploading the JARs", () -> ec2.jars().uploadIfNeeded());
+            launchManager(now);
+        } catch (StepFailure e) {
+            if (e.getCause() instanceof Launcher.CapReachedException full) {
+                log.warn().accept("task " + taskId + ": the safety net cannot launch a manager, the system is full ("
+                        + full.count() + " of " + full.cap() + " instances); the client goes on waiting and tries again in a minute");
+            } else {
+                log.warn().accept("task " + taskId + ": the safety net could not launch a manager (" + e.what() + ": "
+                        + e.reason() + "); the client goes on waiting and tries again in a minute");
+            }
+        }
+    }
+
     // ---- the waiting loop (D3)
 
     private Received waitForDone() {
+        lastSafetyCheck = ec2.clock().instant();   // the new task was sent a moment ago
         while (true) {
             try {
                 Optional<Received> received = aws.queues().receive(responseQueueUrl, Done.class);
                 if (received.isEmpty()) {
+                    safetyNet();
                     continue;   // the long polling of 20 seconds already made the round last
                 }
                 Received message = received.get();
@@ -207,6 +265,8 @@ final class TaskRun {
                         + " sqsMessageId=" + message.sqsMessageId() + " expectedTask=" + taskId
                         + " messageTask=" + done.taskId() + " body=" + cut(new MessageCodec().encode(done)));
                 aws.queues().delete(responseQueueUrl, message.receiptHandle());
+            } catch (AccessStop e) {
+                throw e;   // from a step of the safety net: expired credentials or a permanent access failure (0020)
             } catch (RuntimeException e) {
                 if (AwsErrors.isCredentialsOrAccessFailure(e)) {
                     throw new AccessStop("waiting for the done message", e);
@@ -271,6 +331,36 @@ final class TaskRun {
         }
     }
 
+    // ---- marking the managers (0008, "The client's marking")
+
+    /**
+     * After {@code terminate} was sent (or failed to be): one read of every manager in every state but {@code terminated}, and
+     * one {@code CreateTags} that writes {@code dsp-ocr:marked-for-shutdown} with this client's ID on all of them, so that
+     * every manager shuts down and not only the one that receives the message. No manager, no call. Returns false, with the
+     * reason printed, if the managers could not be marked.
+     */
+    private boolean markManagers() {
+        try {
+            List<String> ids = ec2.instances().managers().stream().map(Instances.Found::id).toList();
+            if (ids.isEmpty()) {
+                log.info().accept("task " + taskId + ": no manager to mark for shutdown");
+                return true;
+            }
+            ec2.instances().tag(ids, Map.of(Instances.MARKED_FOR_SHUTDOWN, taskId.toString()));
+            log.info().accept("task " + taskId + ": marked " + ids.size() + " manager(s) for shutdown");
+            return true;
+        } catch (RuntimeException e) {
+            if (AwsErrors.isExpiredCredentials(e)) {
+                err.println("Error: the AWS credentials have expired (marking the managers for shutdown).");
+            } else if (AwsErrors.isCredentialsOrAccessFailure(e)) {
+                err.println("Error: AWS refused the credentials or the permissions (marking the managers for shutdown): "
+                        + describe(e) + ".");
+            }
+            err.println("The managers were not marked for shutdown: " + describe(e));
+            return false;
+        }
+    }
+
     // ---- terminate (D2)
 
     /** Returns false if {@code terminate} could not be sent; the reason is already printed or logged. */
@@ -292,6 +382,7 @@ final class TaskRun {
             return true;
         } catch (RuntimeException e) {
             if (AwsErrors.isCredentialsOrAccessFailure(e)) {
+                terminateStoppedByAccess = true;
                 printAccessStop("sending terminate", e);
             } else {
                 err.println("terminate was not sent: " + describe(e));

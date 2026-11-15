@@ -29,6 +29,13 @@ final class Task {
     final TreeMap<Integer, SummaryLine> lines = new TreeMap<>();
     /** True while a try again of the finish is waiting for its time, so that no second one is started. */
     boolean finishPending;
+    /**
+     * During a shutdown (0008): every result of this task has arrived, and its summary file and done message wait until the
+     * manager has terminated its workers. Written by the job of the task, read by the thread of the shutdown.
+     */
+    volatile boolean resultsComplete;
+    /** Set by the shutdown when the workers are terminated: from then on the finish of this task may go on. */
+    volatile boolean finishReleased;
 
     Task(UUID id, String responseQueueUrl, String receiptHandle) {
         this.id = id;

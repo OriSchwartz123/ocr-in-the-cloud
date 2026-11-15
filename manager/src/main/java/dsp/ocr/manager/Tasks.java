@@ -1,9 +1,11 @@
 package dsp.ocr.manager;
 
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.IntConsumer;
 
 /**
@@ -17,6 +19,8 @@ final class Tasks {
     private final Semaphore places;
     private final int capacity;
     private final IntConsumer onChange;
+    private final AtomicInteger polling = new AtomicInteger();
+    private volatile boolean holdingFinishes;
 
     Tasks(int capacity) {
         this(capacity, count -> { });
@@ -67,6 +71,85 @@ final class Tasks {
 
     int size() {
         return active.size();
+    }
+
+    /** The active tasks now (a copy), for the shutdown to release their finishes. */
+    List<Task> activeTasks() {
+        return List.copyOf(active.values());
+    }
+
+    // ---- The shutdown (scaling-and-lifecycle, 0008)
+
+    /**
+     * From now on a task whose results are complete does not write its summary file or send its done message: it waits for
+     * the shutdown to terminate the workers first (the order of the assignment, p. 2). Tasks that finished before this call
+     * are not affected.
+     */
+    void holdFinishes() {
+        holdingFinishes = true;
+    }
+
+    boolean holdingFinishes() {
+        return holdingFinishes;
+    }
+
+    /** The input thread holds a place while it waits in a long poll: that place belongs to no task. */
+    void pollStarted() {
+        polling.incrementAndGet();
+    }
+
+    void pollEnded() {
+        polling.decrementAndGet();
+    }
+
+    /**
+     * True when every active task has all its results (and so waits for its finish to be released), and no place is held
+     * by a task that is not in the map yet: one that was received and whose start job has not run. A place held by the
+     * input thread's long poll is not such a task.
+     */
+    boolean allResultsComplete() {
+        int heldByTasks = capacity - places.availablePermits() - polling.get();
+        if (heldByTasks != active.size()) {
+            return false;
+        }
+        for (Task task : active.values()) {
+            if (!task.resultsComplete) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * True when no task is left: none in the map, and no place held by one that was received and has not started. The
+     * place of the input thread's long poll is not a task.
+     */
+    boolean noTasksLeft() {
+        return capacity - places.availablePermits() - polling.get() == 0 && active.isEmpty();
+    }
+
+    /** Waits until {@link #noTasksLeft}; false if the time passes first. */
+    boolean awaitNoTasks(long timeout, TimeUnit unit) throws InterruptedException {
+        long deadline = System.nanoTime() + unit.toNanos(timeout);
+        while (!noTasksLeft()) {
+            if (System.nanoTime() >= deadline) {
+                return false;
+            }
+            Thread.sleep(10);
+        }
+        return true;
+    }
+
+    /** Waits until {@link #allResultsComplete}; false if the time passes first. */
+    boolean awaitAllResultsComplete(long timeout, TimeUnit unit) throws InterruptedException {
+        long deadline = System.nanoTime() + unit.toNanos(timeout);
+        while (!allResultsComplete()) {
+            if (System.nanoTime() >= deadline) {
+                return false;
+            }
+            Thread.sleep(10);
+        }
+        return true;
     }
 
     /**

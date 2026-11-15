@@ -37,6 +37,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -61,8 +62,18 @@ import software.amazon.awssdk.services.ec2.Ec2Client;
  * of 25 minutes. Run: {@code mvnw.cmd -Paws-tests verify -pl local-app -Dtest=WorkerMeasurementAwsTest -Dmeasure.type=t3.micro
  * -Dmeasure.big=false}.
  */
+@Disabled("The measurement was done and is recorded in docs/experiments/ec2-measurement.md (ec2-deployment, tasks 8.2 and 8.3). "
+        + "Since scaling-and-lifecycle a worker on EC2 watches its manager's instance and ends when it is gone, and this test runs a "
+        + "worker with no manager, so it cannot be run again as it is.")
 @Tag("aws")
 class WorkerMeasurementAwsTest {
+    /**
+     * The measurement runs a worker with no manager. Since scaling-and-lifecycle a worker on EC2 watches its manager's
+     * instance and ends when it is gone, so this test cannot be run again as it is: the placeholder is only here so that it
+     * compiles. A rerun needs a decision (see the report of task 2.1).
+     */
+    private static final String MEASUREMENT_HAS_NO_MANAGER = "i-00000000000000000";
+
     private static final Duration LIMIT = Duration.ofMinutes(25);
     private static final int ROUNDS = 3;
     private static final Pattern IMAGE_LINE = Pattern.compile(
@@ -144,7 +155,7 @@ class WorkerMeasurementAwsTest {
                 + ROUNDS + " x 25 MP" + (big ? ", 1 x 10 MB" : "") + ")");
 
         // ---- the worker: the real script, under time -v, with the local server of the two large images in front of it
-        String script = UserData.forWorker(settings, workerQueue, resultsQueue, true);
+        String script = UserData.forWorker(settings, workerQueue, resultsQueue, MEASUREMENT_HAS_NO_MANAGER, true);
         String bucket = settings.s3Bucket();
         String serve = "mkdir -p /srv/measure\n"
                 + "aws s3 cp s3://" + bucket + "/" + folder + " /srv/measure/ --recursive --region " + settings.awsRegion() + "\n"

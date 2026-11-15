@@ -111,6 +111,84 @@ class TasksTest {
         other.interrupt();
     }
 
+    // ---- scaling-and-lifecycle, task 4.3 (0008): during a shutdown the finish of a task waits for the results of the others
+
+    @Test
+    void finishesAreNotHeldUntilTheShutdownAsksForIt() {
+        Tasks tasks = new Tasks(2);
+        assertFalse(tasks.holdingFinishes());
+        tasks.holdFinishes();
+        assertTrue(tasks.holdingFinishes());
+    }
+
+    @Test
+    void theResultsAreAllCompleteWhenEveryActiveTaskHasItsResultsAndNoPlaceIsHeldByATaskNotYetActive() throws Exception {
+        Tasks tasks = new Tasks(2);
+        assertTrue(tasks.allResultsComplete(), "no task at all");
+        Task first = task();
+        Task second = task();
+        tasks.acquirePlace();
+        tasks.add(first);
+        tasks.acquirePlace();
+        tasks.add(second);
+        assertFalse(tasks.allResultsComplete());
+        first.resultsComplete = true;
+        assertFalse(tasks.allResultsComplete(), "the second task still waits for a result");
+        second.resultsComplete = true;
+        assertTrue(tasks.allResultsComplete());
+    }
+
+    @Test
+    void aTaskThatWasReceivedButIsNotInTheMapYetMakesTheResultsNotComplete() throws Exception {
+        Tasks tasks = new Tasks(2);
+        tasks.acquirePlace(); // received: its start job has not put it in the map
+        assertFalse(tasks.allResultsComplete());
+        tasks.releasePlace();
+        assertTrue(tasks.allResultsComplete());
+    }
+
+    @Test
+    void theInputThreadsPollingPlaceIsNotATaskThatTheShutdownWaitsFor() throws Exception {
+        Tasks tasks = new Tasks(2);
+        tasks.acquirePlace();
+        tasks.pollStarted();
+        assertTrue(tasks.allResultsComplete(), "a long poll holds a place, but it holds no task");
+        tasks.pollEnded();
+        assertFalse(tasks.allResultsComplete(), "a place that a poll has ended with a task now belongs to that task");
+        tasks.releasePlace();
+        assertTrue(tasks.allResultsComplete());
+    }
+
+    @Test
+    void awaitAllResultsCompleteWaitsUntilTheLastTaskIsComplete() throws Exception {
+        Tasks tasks = new Tasks(1);
+        Task only = task();
+        tasks.acquirePlace();
+        tasks.add(only);
+        assertFalse(tasks.awaitAllResultsComplete(100, TimeUnit.MILLISECONDS));
+        new Thread(() -> {
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                return;
+            }
+            only.resultsComplete = true;
+        }).start();
+        assertTrue(tasks.awaitAllResultsComplete(5, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void theActiveTasksAreListedForTheShutdownToReleaseTheirFinishes() {
+        Tasks tasks = new Tasks(2);
+        Task first = task();
+        Task second = task();
+        tasks.add(first);
+        tasks.add(second);
+        assertEquals(2, tasks.activeTasks().size());
+        tasks.end(first.id);
+        assertEquals(java.util.List.of(second), tasks.activeTasks());
+    }
+
     @Test
     void allPlacesAreFreeOnlyWhenEveryReceivedTaskHasEndedEvenOneThatIsNotInTheMapYet() throws Exception {
         Tasks tasks = new Tasks(2);

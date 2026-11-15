@@ -1,6 +1,7 @@
 package dsp.ocr.common;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Clock;
@@ -11,6 +12,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
+import software.amazon.awssdk.awscore.exception.AwsErrorDetails;
+import software.amazon.awssdk.services.ec2.model.Ec2Exception;
 
 /** Task 2.3 (design D1): what the system counts as its instances, and the tags read back. */
 class InstancesTest {
@@ -95,6 +98,62 @@ class InstancesTest {
         ec2.setClock(Clock.fixed(time, ZoneOffset.UTC));
         String id = ec2.add("running", Map.of());
         assertEquals(time, new Instances(ec2).launchTime(id));
+    }
+
+    @Test
+    void byIdGivesTheInstanceInEveryStateEvenTerminated() {
+        FakeEc2 ec2 = new FakeEc2();
+        String id = ec2.add("terminated", Map.of(Instances.ROLE, "manager", Instances.HEARTBEAT, "t1"));
+        Instances.Found found = new Instances(ec2).byId(id).orElseThrow();
+        assertEquals(id, found.id());
+        assertEquals("terminated", found.state());
+        assertEquals("t1", found.tags().get(Instances.HEARTBEAT));
+        assertEquals(1, ec2.describeRequests.size());
+        assertEquals(List.of(id), ec2.describeRequests.get(0).instanceIds());
+    }
+
+    @Test
+    void byIdOfAnInstanceThatEc2NoLongerListsIsEmpty() {
+        FakeEc2 ec2 = new FakeEc2();
+        assertTrue(new Instances(ec2).byId("i-0123456789abcdef0").isEmpty());
+    }
+
+    @Test
+    void byIdOfAnInstanceThatEc2ReportsAsNotFoundIsEmpty() {
+        FakeEc2 ec2 = new FakeEc2();
+        ec2.failNext("describeInstances", notFound());
+        assertTrue(new Instances(ec2).byId("i-0123456789abcdef0").isEmpty());
+    }
+
+    @Test
+    void byIdThrowsAnyOtherFailure() {
+        FakeEc2 ec2 = new FakeEc2();
+        ec2.failNext("describeInstances", Ec2Exception.builder().message("server error").build());
+        assertThrows(Ec2Exception.class, () -> new Instances(ec2).byId("i-0123456789abcdef0"));
+    }
+
+    private static Ec2Exception notFound() {
+        return (Ec2Exception) Ec2Exception.builder().message("The instance ID does not exist")
+                .awsErrorDetails(AwsErrorDetails.builder().errorCode("InvalidInstanceID.NotFound").build()).build();
+    }
+
+    @Test
+    void oneCreateTagsRequestTagsSeveralInstances() {
+        FakeEc2 ec2 = new FakeEc2();
+        String a = ec2.add("running", Map.of(Instances.ROLE, "manager"));
+        String b = ec2.add("pending", Map.of(Instances.ROLE, "manager"));
+        String c = ec2.add("running", Map.of(Instances.ROLE, "manager"));
+        new Instances(ec2).tag(List.of(a, b, c), Map.of(Instances.MARKED_FOR_SHUTDOWN, "client-1"));
+        assertEquals(1, ec2.tagRequests.size());
+        assertEquals(List.of(a, b, c), ec2.tagRequests.get(0).resources());
+        for (String id : List.of(a, b, c)) {
+            assertEquals("client-1", ec2.tagsOf(id).get(Instances.MARKED_FOR_SHUTDOWN));
+        }
+    }
+
+    @Test
+    void theMarkedForShutdownKeyIsInTheSystemsPrefix() {
+        assertEquals("dsp-ocr:marked-for-shutdown", Instances.MARKED_FOR_SHUTDOWN);
     }
 
     @Test

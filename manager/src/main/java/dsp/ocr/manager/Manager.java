@@ -8,6 +8,7 @@ import dsp.ocr.common.Instances;
 import dsp.ocr.common.Launcher;
 import dsp.ocr.common.Log;
 import dsp.ocr.common.MissingCredentialsException;
+import dsp.ocr.common.PeriodicTask;
 import dsp.ocr.common.QueueNames;
 import dsp.ocr.common.Queues;
 import dsp.ocr.common.Settings;
@@ -51,6 +52,8 @@ public final class Manager {
     static final Duration HEARTBEAT_INTERVAL = Duration.ofSeconds(30);
     /** The scaling thread computes the target number of workers this often, and when a new task was split (0003). */
     static final Duration SCALING_INTERVAL = Duration.ofSeconds(30);
+    /** A manager with no active task for this long shuts down (0008, "No clients"). */
+    static final Duration NO_CLIENTS_TIME = Duration.ofMinutes(5);
 
     private Manager() {
     }
@@ -59,7 +62,7 @@ public final class Manager {
      * Everything that a test replaces: the check of the credentials, the SDK clients (the EC2 client only for a manager that
      * runs on EC2), the instance metadata, the names of the queues, the manager ID, the launch time of a local run, the clock
      * of the heartbeat, the pause after a failed receive, the log and the times of the extender, of the tries again, of the
-     * heartbeat and of the scaling. {@link #production()} is what {@code main} uses.
+     * heartbeat, of the scaling and of the shutdown with no clients. {@link #production()} is what {@code main} uses.
      */
     record Environment(Consumer<CredentialsSource> credentialsCheck,
                        BiFunction<Settings, CredentialsSource, SqsClient> sqsFactory,
@@ -69,12 +72,12 @@ public final class Manager {
                        QueueNames queueNames, Supplier<UUID> managerIds, LaunchTime launchTime, Clock clock,
                        Sleeper sleeper, Log log,
                        Duration extendInterval, int visibilityTimeoutSeconds, Duration retryDelay,
-                       Duration heartbeatInterval, Duration scalingInterval) {
+                       Duration heartbeatInterval, Duration scalingInterval, Duration noClientsTime) {
         static Environment production() {
             return new Environment(AwsClients::requireCredentials, AwsClients::sqs, AwsClients::s3, AwsClients::ec2,
                     InstanceMetadata.service(), QueueNames.SYSTEM, UUID::randomUUID, LaunchTime.startOfTheProcess(),
                     Clock.systemUTC(), Sleeper.THREAD, Log.of(LOG), EXTEND_INTERVAL, VISIBILITY_TIMEOUT_SECONDS, RETRY_DELAY,
-                    HEARTBEAT_INTERVAL, SCALING_INTERVAL);
+                    HEARTBEAT_INTERVAL, SCALING_INTERVAL, NO_CLIENTS_TIME);
         }
     }
 
@@ -159,7 +162,10 @@ public final class Manager {
         // The number of clients in the tag follows the number of active tasks: a change asks the heartbeat thread for a write.
         AtomicReference<PeriodicTask> heartbeatRef = new AtomicReference<>();
         AtomicReference<PeriodicTask> scalingRef = new AtomicReference<>();
+        // Since when the manager has had no task: its startup, or the end of its last task (0008).
+        IdleTracker idle = new IdleTracker(environment.clock());
         Tasks tasks = new Tasks(arguments.managerClientsN(), count -> {
+            idle.tasksChanged(count);
             PeriodicTask heartbeat = heartbeatRef.get();
             if (heartbeat != null) {
                 heartbeat.runNow();
@@ -210,9 +216,9 @@ public final class Manager {
         if (tags != null) {
             Scaler scaler = new Scaler(queues, workerQueueUrl, resultsQueueUrl, instances,
                     new Launcher(ec2, instances, arguments.settings(), Map.of()), arguments.settings(), managerId,
-                    arguments.workerFilesN(), log);
-            PeriodicTask heartbeat = new PeriodicTask("heartbeat", environment.heartbeatInterval(), tags::writeHeartbeat,
-                    "EC2", log, stop);
+                    instanceId, arguments.workerFilesN(), log);
+            HeartbeatRound round = new HeartbeatRound(tags, instances, instanceId, stop, idle, environment.noClientsTime(), log);
+            PeriodicTask heartbeat = new PeriodicTask("heartbeat", environment.heartbeatInterval(), round, "EC2", log, stop);
             PeriodicTask scaling = new PeriodicTask("scaling", environment.scalingInterval(), scaler, "EC2", log, stop);
             periodic.add(heartbeat);
             periodic.add(scaling);
@@ -229,8 +235,9 @@ public final class Manager {
             stop.stop("the manager's main thread was interrupted");
         }
         if (!stop.isStopped()) {
-            return shutDown(stop, tasks, queues, workerQueueUrl, resultsQueueUrl, log, List.of(input, results), actors, extender,
-                    periodic);
+            Ec2Side ec2Side = tags == null ? null : new Ec2Side(tags, instances, managerId, scalingRef.get());
+            return shutDown(stop, tasks, jobs, queues, workerQueueUrl, resultsQueueUrl, log, List.of(input, results), actors,
+                    extender, periodic, ec2Side);
         }
         return end(stop, log, List.of(input, results), actors, extender, periodic);
     }
@@ -251,18 +258,62 @@ public final class Manager {
         return 1;
     }
 
+    /** What only a manager on EC2 has: its own tags, its instances, its ID and its scaling thread (0008). */
+    private record Ec2Side(ManagerTags tags, Instances instances, UUID managerId, PeriodicTask scaling) {
+    }
+
     /**
-     * The shutdown on {@code terminate} (P1, design D11): the input thread has ended, so no new task is received; wait
-     * until every task has ended, then end the other threads, delete the manager's two queues and return 0. A failure that
-     * will not change while waiting ends it with status 1 as usual. The steps that need EC2 (the tag, the workers, the
-     * instance) are not here: they belong to {@code scaling-and-lifecycle}.
+     * The one shutdown procedure of 0008, for all three triggers (the tag, a {@code terminate} message, and no clients). It
+     * runs in the main thread, so its steps never interleave:
+     *
+     * <ol>
+     *   <li>The finishes of the tasks are held, and on EC2 the status {@code shutting-down} is written. The input thread
+     *       receives no new task: one that a long poll returns now is released (0008, 0022).</li>
+     *   <li>Wait until every task it has has all its results. A task that completes earlier waits for the others: its summary
+     *       file and its done message wait, as the assignment orders (p. 2).</li>
+     *   <li>On EC2, the scaling thread is closed and every worker of this manager is terminated, never stopped.</li>
+     *   <li>The finishes are released: each task writes its summary file and sends its done message as usual, with the tries
+     *       again of 0022. Wait until every task has ended.</li>
+     *   <li>The threads end, the manager's worker queue and results queue are deleted (not the clients' response queues),
+     *       and it returns 0; user-data then uploads the log and terminates the instance (0024).</li>
+     * </ol>
+     *
+     * The heartbeat thread runs through steps 2 to 4, so that the workers do not judge the manager dead while it waits. A
+     * failure that will not change at any point ends it with status 1 as usual (0022).
      */
-    private static int shutDown(ManagerStop stop, Tasks tasks, Queues queues, String workerQueueUrl, String resultsQueueUrl,
-                                Log log, List<Thread> threads, TaskActors actors, Extender extender,
-                                List<PeriodicTask> periodic) {
-        log.info("the manager shuts down: it receives no new task and waits for the tasks it has");
+    private static int shutDown(ManagerStop stop, Tasks tasks, TaskJobs jobs, Queues queues, String workerQueueUrl,
+                                String resultsQueueUrl, Log log, List<Thread> threads, TaskActors actors, Extender extender,
+                                List<PeriodicTask> periodic, Ec2Side ec2) {
+        log.info("the manager shuts down (" + stop.shutdownTrigger() + "): it receives no new task and waits for the tasks it has");
+        tasks.holdFinishes();
+        if (ec2 != null) {
+            try {
+                ec2.tags().writeStatus("shutting-down");
+            } catch (Throwable e) {
+                if (stop.stopIfWillNotChange(e, "EC2")) {
+                    return end(stop, log, threads, actors, extender, periodic);
+                }
+                // The client's check still leaves a marked manager out, and the shutdown does not depend on the tag.
+                log.error("writing the status shutting-down failed; the shutdown goes on", e);
+            }
+        }
         try {
-            while (!tasks.awaitAllPlacesFree(100, TimeUnit.MILLISECONDS)) {
+            while (!tasks.awaitAllResultsComplete(100, TimeUnit.MILLISECONDS)) {
+                if (stop.isStopped()) {
+                    return end(stop, log, threads, actors, extender, periodic);
+                }
+            }
+            if (ec2 != null) {
+                ec2.scaling().close(); // no worker is launched from here on
+                terminateWorkers(ec2, stop, log);
+                if (stop.isStopped()) {
+                    return end(stop, log, threads, actors, extender, periodic);
+                }
+            }
+            log.info("every result of every task has arrived and the workers are terminated: the summary files and the done "
+                    + "messages are sent now");
+            jobs.releaseFinishes();
+            while (!tasks.awaitNoTasks(100, TimeUnit.MILLISECONDS)) {
                 if (stop.isStopped()) {
                     return end(stop, log, threads, actors, extender, periodic);
                 }
@@ -283,6 +334,29 @@ public final class Manager {
         return 0;
     }
 
+    /**
+     * Terminates every worker that carries this manager's ID, in every state but {@code terminated} (a {@code stopped} one
+     * too), in one call, and never stops one (0008). A failure is logged and the shutdown goes on: once the queues are
+     * deleted, the workers end on their own (0021).
+     */
+    private static void terminateWorkers(Ec2Side ec2, ManagerStop stop, Log log) {
+        try {
+            List<String> ids = ec2.instances().workersOf(ec2.managerId().toString()).stream().map(Instances.Found::id).toList();
+            if (ids.isEmpty()) {
+                log.info("the manager has no worker to terminate");
+                return;
+            }
+            ec2.instances().terminate(ids);
+            log.info("the manager terminated its " + ids.size() + " worker(s): " + ids);
+        } catch (Throwable e) {
+            if (stop.stopIfWillNotChange(e, "EC2")) {
+                log.error("stopping: " + stop.reason() + " (terminating the workers failed)");
+            } else {
+                log.error("terminating the workers failed (" + e.getClass().getName() + "); the shutdown goes on, and the "
+                        + "workers end when their queues are deleted", e);
+            }
+        }
+    }
     private static void deleteQueue(Queues queues, String url, String what, Log log) {
         try {
             queues.deleteQueue(url);

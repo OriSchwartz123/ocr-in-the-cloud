@@ -16,13 +16,14 @@ class UserDataTest {
     private static final Settings SETTINGS = new Settings("us-east-1", "dsp-ocr-example", "ami-0abc", "t3.small", "t3.micro", 9);
     private static final String WORKER_QUEUE = "https://sqs.us-east-1.amazonaws.com/123456789012/dsp-ocr-worker-m1";
     private static final String RESULTS_QUEUE = "https://sqs.us-east-1.amazonaws.com/123456789012/dsp-ocr-results-m1";
+    private static final String MANAGER_INSTANCE = "i-0abc123def4567890";
 
     private static String manager() {
         return UserData.forManager(SETTINGS, 2, 12);
     }
 
     private static String worker(boolean measure) {
-        return UserData.forWorker(SETTINGS, WORKER_QUEUE, RESULTS_QUEUE, measure);
+        return UserData.forWorker(SETTINGS, WORKER_QUEUE, RESULTS_QUEUE, MANAGER_INSTANCE, measure);
     }
 
     private static List<String> lines(String script) {
@@ -133,20 +134,54 @@ class UserDataTest {
     }
 
     @Test
-    void afterTheProcessTheLogIsUploadedAndTheInstanceShutsDownLast() {
+    void theInstanceIdIsReadBeforeJavaAndTheLogLoopRunsAroundIt() {
+        // 0024, "The log while the process runs": the ID first, then the loop, then java, then the loop is killed, the
+        // final upload, and the shutdown last.
         for (String role : List.of("manager", "worker")) {
             String script = role.equals("manager") ? manager() : worker(false);
             List<String> lines = lines(script).stream().filter(l -> !l.isBlank()).toList();
-            int java = indexOf(lines, "java -jar");
             int token = indexOf(lines, "/latest/api/token");
             int id = indexOf(lines, "/latest/meta-data/instance-id");
-            int upload = indexOf(lines, "logs/" + role + "-$INSTANCE_ID.log");
-            assertTrue(java < token && token < id && id < upload, role);
-            assertEquals("shutdown -h now", lines.get(lines.size() - 1), role);
-            assertEquals(lines.size() - 2, upload, role);
+            int loop = indexOf(lines, "sleep 30");
+            int java = indexOf(lines, "java -jar");
+            int kill = indexOf(lines, "kill $UPLOADER");
+            int last = lines.size() - 1;
+            int finalUpload = last - 1;
+            assertTrue(token < id && id < loop && loop < java && java < kill && kill < finalUpload, role);
+            assertTrue(lines.get(finalUpload).contains("s3://dsp-ocr-example/logs/" + role + "-$INSTANCE_ID.log"), role);
+            assertEquals("shutdown -h now", lines.get(last), role);
         }
     }
 
+    @Test
+    void theLoopUploadsTheSameKeyEvery30SecondsAndNeverStopsTheScript() {
+        for (String script : List.of(manager(), worker(false))) {
+            String role = script.equals(manager()) ? "manager" : "worker";
+            String loop = lines(script).stream().filter(l -> l.contains("sleep 30")).findFirst().orElseThrow();
+            assertTrue(loop.contains("while true"), loop);
+            assertTrue(loop.contains("aws s3 cp /var/log/dsp-ocr/" + role + ".log s3://dsp-ocr-example/logs/" + role
+                    + "-$INSTANCE_ID.log --region us-east-1"), loop);
+            assertTrue(loop.trim().endsWith("&"), loop);
+            assertTrue(lines(script).contains("UPLOADER=$!"));
+            assertFalse(script.contains("set -e"));
+        }
+    }
+
+    @Test
+    void theFinalUploadAndTheShutdownRunAfterTheLoopIsKilled() {
+        // A failed upload, in the loop or at the end, still reaches the shutdown: no command stops the script (0024).
+        String script = worker(false);
+        assertTrue(script.indexOf("kill $UPLOADER") < script.lastIndexOf("aws s3 cp /var/log/dsp-ocr/worker.log"));
+        assertTrue(script.trim().endsWith("shutdown -h now"));
+    }
+
+    @Test
+    void theWorkerLineHasItsManagersInstanceIdAndNoEnvironment() {
+        String line = javaLine(worker(false));
+        assertTrue(line.contains(" manager.instance=" + MANAGER_INSTANCE + " "));
+        assertFalse(line.contains("environment="));
+        assertFalse(javaLine(manager()).contains(" manager.instance="));
+    }
     @Test
     void theMetadataTokenIsAnImdsV2Token() {
         String script = manager();

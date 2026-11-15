@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicReference;
 final class ManagerStop implements FailureStop {
     private final CountDownLatch ended = new CountDownLatch(1);
     private final AtomicReference<String> reason = new AtomicReference<>();
+    private final AtomicReference<String> trigger = new AtomicReference<>();
     private volatile boolean shutdownRequested;
 
     void stop(String why) {
@@ -51,10 +52,23 @@ final class ManagerStop implements FailureStop {
         return stopIfWillNotChange(error, "the shared input queue");
     }
 
-    /** A {@code terminate} message sent after the launch: the manager finishes its tasks and ends with status 0 (P1). */
-    void requestShutdown() {
+    /**
+     * Asks for the shutdown (0008): the manager finishes its tasks and ends with status 0. The three triggers (the tag that
+     * the client writes, a {@code terminate} message, and no clients) all come here, and the first one wins: a later request
+     * changes nothing. Returns whether this request was the first, so that the caller logs it once.
+     */
+    boolean requestShutdown(String why) {
+        if (!trigger.compareAndSet(null, why)) {
+            return false;
+        }
         shutdownRequested = true;
         ended.countDown();
+        return true;
+    }
+
+    /** What started the shutdown, or null if it was not requested. */
+    String shutdownTrigger() {
+        return trigger.get();
     }
 
     boolean isShutdownRequested() {

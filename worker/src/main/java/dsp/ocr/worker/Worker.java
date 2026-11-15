@@ -2,7 +2,10 @@ package dsp.ocr.worker;
 
 import dsp.ocr.common.AwsClients;
 import dsp.ocr.common.CredentialsSource;
+import dsp.ocr.common.AwsErrors;
+import dsp.ocr.common.Instances;
 import dsp.ocr.common.MissingCredentialsException;
+import dsp.ocr.common.PeriodicTask;
 import dsp.ocr.common.Queues;
 import dsp.ocr.common.Settings;
 import dsp.ocr.common.SettingsException;
@@ -13,11 +16,13 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import software.amazon.awssdk.services.ec2.Ec2Client;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.sqs.SqsClient;
 
@@ -41,23 +46,28 @@ public final class Worker {
     static final Duration PROCESSING_LIMIT = Duration.ofMinutes(5);
     /** How long the end of the worker waits for a processing thread that was interrupted. */
     static final Duration THREAD_END_WAIT = Duration.ofSeconds(5);
+    /** The watch on the manager's heartbeat reads its instance this often: the interval of the heartbeat itself (0008). */
+    static final Duration WATCH_INTERVAL = Duration.ofSeconds(30);
 
     private Worker() {
     }
 
     /**
-     * Everything that a test replaces: the check of the credentials, the SDK clients, the OCR engines, the pause after a
-     * failed receive, the log and the times of the extender. {@link #production()} is what {@code main} uses.
+     * Everything that a test replaces: the check of the credentials, the SDK clients (the EC2 client only for a worker that
+     * runs on EC2), the OCR engines, the pause after a failed receive, the log and the times of the extender and of the watch. {@link #production()} is what {@code main} uses.
      */
     record Environment(Consumer<CredentialsSource> credentialsCheck,
                        BiFunction<Settings, CredentialsSource, SqsClient> sqsFactory,
                        BiFunction<Settings, CredentialsSource, S3Client> s3Factory,
+                       BiFunction<Settings, CredentialsSource, Ec2Client> ec2Factory,
                        Function<Path, Engine> engineFactory,
                        Sleeper sleeper, WorkerLog log,
-                       Duration extendInterval, int visibilityTimeoutSeconds, Duration processingLimit) {
+                       Duration extendInterval, int visibilityTimeoutSeconds, Duration processingLimit,
+                       Duration watchInterval) {
         static Environment production() {
-            return new Environment(AwsClients::requireCredentials, AwsClients::sqs, AwsClients::s3, TesseractEngine::new,
-                    Sleeper.THREAD, WorkerLog.of(LOG), EXTEND_INTERVAL, VISIBILITY_TIMEOUT_SECONDS, PROCESSING_LIMIT);
+            return new Environment(AwsClients::requireCredentials, AwsClients::sqs, AwsClients::s3, AwsClients::ec2,
+                    TesseractEngine::new, Sleeper.THREAD, WorkerLog.of(LOG), EXTEND_INTERVAL, VISIBILITY_TIMEOUT_SECONDS,
+                    PROCESSING_LIMIT, WATCH_INTERVAL);
         }
     }
 
@@ -94,13 +104,16 @@ public final class Worker {
             return 1;
         }
         try (SqsClient sqs = environment.sqsFactory().apply(arguments.settings(), arguments.credentials());
-             S3Client s3 = environment.s3Factory().apply(arguments.settings(), arguments.credentials())) {
-            return runWithClients(arguments, err, environment, sqs, s3);
+             S3Client s3 = environment.s3Factory().apply(arguments.settings(), arguments.credentials());
+             // A local worker has no manager to watch, and makes no call to EC2 (0008).
+             Ec2Client ec2 = arguments.location() == WorkerArguments.Location.EC2
+                     ? environment.ec2Factory().apply(arguments.settings(), arguments.credentials()) : null) {
+            return runWithClients(arguments, err, environment, sqs, s3, ec2);
         }
     }
 
     private static int runWithClients(WorkerArguments arguments, PrintStream err, Environment environment,
-                                      SqsClient sqs, S3Client s3) {
+                                      SqsClient sqs, S3Client s3, Ec2Client ec2) {
         List<Engine> engines = new ArrayList<>();
         try {
             for (int i = 0; i < PROCESSING_THREADS; i++) {
@@ -134,13 +147,47 @@ public final class Worker {
         threads.forEach(Thread::start);
         log.info("worker started: " + threads.size() + " processing threads, worker queue " + arguments.workerQueueUrl());
 
+        // On EC2 only: one thread reads the manager's instance every 30 seconds. A dead manager stops the worker first, so
+        // that no thread sends anything more; its queues are deleted after the threads have ended (0008).
+        AtomicBoolean managerDead = new AtomicBoolean();
+        PeriodicTask watch = null;
+        if (ec2 != null) {
+            ManagerWatch round = new ManagerWatch(new Instances(ec2), arguments.managerInstance(), reason -> {
+                managerDead.set(true);
+                stop.stop("its manager is dead: " + reason);
+            });
+            watch = new PeriodicTask("watch", environment.watchInterval(), round, "EC2", log, stop);
+            watch.start();
+        }
+
         try {
             stop.await();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             stop.stop("the worker's main thread was interrupted");
         }
-        return end(stop, log, threads, engines, extender);
+        int status = end(stop, log, threads, engines, extender);
+        if (watch != null) {
+            watch.close();
+        }
+        if (managerDead.get()) {
+            // Only the manager's two queues, never anything in S3: another manager reprocesses the task in the same folder (0008).
+            deleteQueue(queues, arguments.workerQueueUrl(), "worker queue", log);
+            deleteQueue(queues, arguments.resultsQueueUrl(), "results queue", log);
+        }
+        return status;
+    }
+
+    /** An error on deleting a queue that has already been deleted is ignored (0008); any other is logged. */
+    private static void deleteQueue(Queues queues, String url, String what, WorkerLog log) {
+        try {
+            queues.deleteQueue(url);
+        } catch (Throwable e) {
+            if (AwsErrors.isQueueMissing(e)) {
+                return;
+            }
+            log.error("deleting the " + what + " of the dead manager failed; the cleanup script removes it", e);
+        }
     }
 
     /** The end of design D6: one message by the reason, the threads interrupted and awaited, the extender shut down. */

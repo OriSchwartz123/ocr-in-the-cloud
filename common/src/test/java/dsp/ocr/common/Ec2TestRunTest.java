@@ -32,7 +32,7 @@ class Ec2TestRunTest {
         return Map.of(Instances.ROLE, "manager", Instances.TEST_RUN, "run-1", Instances.MANAGER_ID, managerId);
     }
 
-    // ---- rule 1: at most 2 instances at any moment
+    // ---- rule 1: at most 4 instances at any moment (scaling-and-lifecycle; it was 2 in ec2-deployment)
 
     @Test
     void theRunTagIsTheRunId() {
@@ -40,29 +40,34 @@ class Ec2TestRunTest {
     }
 
     @Test
-    void twoInstancesInAnEmptyRegionAreAllowed() {
-        assertDoesNotThrow(() -> run().checkBeforeLaunch(2));
+    void theLimitIsFour() {
+        assertEquals(4, Ec2TestRun.MAX_INSTANCES_IN_A_TEST);
     }
 
     @Test
-    void moreThanTwoPlannedInstancesAreRefused() {
-        assertThrows(IllegalStateException.class, () -> run().checkBeforeLaunch(3));
+    void fourInstancesInAnEmptyRegionAreAllowed() {
+        assertDoesNotThrow(() -> run().checkBeforeLaunch(4));
     }
 
     @Test
-    void anyOtherInstanceInTheRegionMakesATwoInstanceTestRefuse() {
+    void moreThanFourPlannedInstancesAreRefused() {
+        assertThrows(IllegalStateException.class, () -> run().checkBeforeLaunch(5));
+    }
+
+    @Test
+    void anyOtherInstanceInTheRegionMakesAFourInstanceTestRefuse() {
         home.add("running", Map.of("Name", "somebody else's, with no tag of the system"));
-        IllegalStateException refused = assertThrows(IllegalStateException.class, () -> run().checkBeforeLaunch(2));
+        IllegalStateException refused = assertThrows(IllegalStateException.class, () -> run().checkBeforeLaunch(4));
         assertTrue(refused.getMessage().contains("1"), refused.getMessage());
-        assertDoesNotThrow(() -> run().checkBeforeLaunch(1));
+        assertDoesNotThrow(() -> run().checkBeforeLaunch(3));
     }
 
     @Test
     void aStoppedInstanceCountsAndATerminatedOneDoesNot() {
         home.add("terminated", Map.of());
-        assertDoesNotThrow(() -> run().checkBeforeLaunch(2));
+        assertDoesNotThrow(() -> run().checkBeforeLaunch(4));
         home.add("stopped", Map.of());
-        assertThrows(IllegalStateException.class, () -> run().checkBeforeLaunch(2));
+        assertThrows(IllegalStateException.class, () -> run().checkBeforeLaunch(4));
     }
 
     // ---- rule 2: terminate, never stop, by the run's tag and by the manager ID

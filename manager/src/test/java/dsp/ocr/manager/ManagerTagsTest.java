@@ -44,6 +44,27 @@ class ManagerTagsTest {
     }
 
     @Test
+    void theStatusShuttingDownIsOneKeyOnlyAndTheHeartbeatNeverOverwritesIt() {
+        ManagerTags tags = tags();
+        tags.writeStartup();
+        tags.writeStatus("shutting-down");
+        assertEquals("shutting-down", ec2.tagsOf(instance).get(Instances.STATUS));
+        assertEquals(Map.of(Instances.STATUS, "shutting-down"),
+                ec2.tagRequests.get(ec2.tagRequests.size() - 1).tags().stream()
+                        .collect(java.util.stream.Collectors.toMap(t -> t.key(), t -> t.value())));
+        now = T0.plusSeconds(30);
+        clients.set(1);
+        tags.writeHeartbeat();
+        assertEquals("shutting-down", ec2.tagsOf(instance).get(Instances.STATUS));
+        assertEquals(T0.plusSeconds(30).toString(), ec2.tagsOf(instance).get(Instances.HEARTBEAT));
+    }
+
+    @Test
+    void aFailedWriteOfTheStatusIsThrown() {
+        ec2.failNext("createTags", Ec2Exception.builder().message("server error").build());
+        assertThrows(Ec2Exception.class, () -> tags().writeStatus("shutting-down"));
+    }
+    @Test
     void theStartupIsOneCall() {
         tags().writeStartup();
         assertEquals(1, ec2.tagRequests.size());

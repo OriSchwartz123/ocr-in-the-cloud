@@ -41,6 +41,11 @@ final class ManagerTags {
                 Instances.HEARTBEAT, clock.get().toString()));
     }
 
+    /** The one key that the shutdown writes, as the first step of its procedure (0002, 0008). */
+    void writeStatus(String status) {
+        instances.tag(instanceId, Map.of(Instances.STATUS, status));
+    }
+
     /**
      * Every heartbeat round, and whenever the number of clients changes: the time of the manager's clock, which only
      * changes between rounds, and the current number of clients, in one call.

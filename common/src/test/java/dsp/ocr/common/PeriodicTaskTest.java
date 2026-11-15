@@ -1,10 +1,9 @@
-package dsp.ocr.manager;
+package dsp.ocr.common;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import dsp.ocr.common.RecordingLog;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -14,10 +13,10 @@ import org.junit.jupiter.api.Test;
 import software.amazon.awssdk.awscore.exception.AwsServiceException;
 import software.amazon.awssdk.awscore.exception.AwsErrorDetails;
 
-/** Tasks 4.4 and 4.5 (0002, 0003, 0021): one thread, a round that fails does not end the rounds, and rounds never overlap. */
+/** Tasks 4.4 and 4.5 of ec2-deployment, moved to the shared module by scaling-and-lifecycle 1.1 (0002, 0003, 0021): one thread, a round that fails does not end the rounds, and rounds never overlap. */
 class PeriodicTaskTest {
     private final RecordingLog log = new RecordingLog();
-    private final ManagerStop stop = new ManagerStop();
+    private final TestStop stop = new TestStop();
     private PeriodicTask task;
 
     @AfterEach

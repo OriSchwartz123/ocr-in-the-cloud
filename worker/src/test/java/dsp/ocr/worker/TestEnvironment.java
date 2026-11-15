@@ -1,6 +1,7 @@
 package dsp.ocr.worker;
 
 import dsp.ocr.common.CredentialsSource;
+import dsp.ocr.common.FakeEc2;
 import dsp.ocr.common.FakeS3;
 import dsp.ocr.common.FakeSqs;
 import dsp.ocr.common.Queues;
@@ -30,12 +31,14 @@ final class TestEnvironment {
 
     final FakeSqs sqs = new FakeSqs();
     final FakeS3 s3 = new FakeS3();
+    final FakeEc2 ec2 = new FakeEc2();
     final CallLog callLog = new CallLog();
     final RecordingLog log = new RecordingLog();
     final List<Duration> pauses = new CopyOnWriteArrayList<>();
     final List<FakeEngine> engines = new CopyOnWriteArrayList<>();
     final AtomicInteger credentialChecks = new AtomicInteger();
     final AtomicInteger clientsCreated = new AtomicInteger();
+    final AtomicInteger ec2ClientsCreated = new AtomicInteger();
     final AtomicInteger enginesCreated = new AtomicInteger();
     final ByteArrayOutputStream errBytes = new ByteArrayOutputStream();
     final PrintStream err = new PrintStream(errBytes, true, StandardCharsets.UTF_8);
@@ -49,6 +52,9 @@ final class TestEnvironment {
     };
     volatile Duration extendInterval = Duration.ofSeconds(60);
     volatile Duration processingLimit = Duration.ofMinutes(5);
+    volatile Duration watchInterval = Duration.ofMillis(10);
+    /** The instance ID of the manager that the worker watches; set only by a test that runs the worker as on EC2 (0008). */
+    volatile String managerInstance;
 
     final Path tessdata;
     final String workerQueue;
@@ -83,9 +89,13 @@ final class TestEnvironment {
                     clientsCreated.incrementAndGet();
                     return callLog.wrap(s3);
                 },
+                (settings, source) -> {
+                    ec2ClientsCreated.incrementAndGet();
+                    return ec2;
+                },
                 path -> engineFactory.apply(path),
                 duration -> pauses.add(duration),
-                log, extendInterval, 60, processingLimit);
+                log, extendInterval, 60, processingLimit, watchInterval);
     }
 
     String[] arguments(String... extra) {
@@ -95,6 +105,11 @@ final class TestEnvironment {
         args.add("ocr.tessdata=" + tessdata.toString().replace('\\', '/'));
         args.add("queue.worker=" + workerQueue);
         args.add("queue.results=" + resultsQueue);
+        if (managerInstance == null) {
+            args.add("environment=local"); // the loop tests run with no manager to watch (0008)
+        } else {
+            args.add("manager.instance=" + managerInstance);
+        }
         args.addAll(List.of(extra));
         return args.toArray(new String[0]);
     }

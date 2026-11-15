@@ -1,6 +1,5 @@
-package dsp.ocr.manager;
+package dsp.ocr.common;
 
-import dsp.ocr.common.Log;
 import java.time.Duration;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
@@ -9,14 +8,14 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * One thread that runs one round every interval, and also when asked ({@link #runNow}): the manager's heartbeat (0002) and
- * its scaling (0003) are each one of these. One thread, so two rounds never overlap, whatever the number of requests: two
+ * its scaling (0003), and the worker's watch (0008), are each one of these. One thread, so two rounds never overlap, whatever the number of requests: two
  * computations of the scaling can never launch for the same free slot.
  *
  * <p>A round catches every exception and error, and logs it, because an exception that leaves the task of a
  * {@code ScheduledExecutorService} cancels every later round, silently (0021). A failure that will not change (expired
- * credentials, a missing permission) also stops the manager (0022); anything else is tried again at the next round.
+ * credentials, a missing permission) also stops the component (0021, 0022); anything else is tried again at the next round.
  */
-final class PeriodicTask implements AutoCloseable {
+public final class PeriodicTask implements AutoCloseable {
     private static final Duration CLOSE_WAIT = Duration.ofSeconds(5);
 
     private final String name;
@@ -24,11 +23,11 @@ final class PeriodicTask implements AutoCloseable {
     private final Runnable round;
     private final String callName;
     private final Log log;
-    private final ManagerStop stop;
+    private final FailureStop stop;
     private final ScheduledExecutorService executor;
 
     /** {@code callName} names the calls of the round in the message of a stop, for example "EC2". */
-    PeriodicTask(String name, Duration interval, Runnable round, String callName, Log log, ManagerStop stop) {
+    public PeriodicTask(String name, Duration interval, Runnable round, String callName, Log log, FailureStop stop) {
         this.name = name;
         this.interval = interval;
         this.round = round;
@@ -43,12 +42,12 @@ final class PeriodicTask implements AutoCloseable {
     }
 
     /** The first round is one interval from now: the caller has just done what the first round would do. */
-    void start() {
+    public void start() {
         executor.scheduleWithFixedDelay(this::safeRound, interval.toMillis(), interval.toMillis(), TimeUnit.MILLISECONDS);
     }
 
     /** Asks for a round at once, in the thread of the task, after the round that runs now. A closed task ignores it. */
-    void runNow() {
+    public void runNow() {
         try {
             executor.execute(this::safeRound);
         } catch (RejectedExecutionException closed) {
@@ -60,8 +59,8 @@ final class PeriodicTask implements AutoCloseable {
         try {
             round.run();
         } catch (Throwable e) {
-            if (stop.stopIfWillNotChange(e, callName)) {
-                log.error("stopping: " + stop.reason() + " (" + name + " failed)");
+            if (stop.stopIfWillNotChange(e)) {
+                log.error("stopping: " + stop.reason() + " (" + name + " failed, a call to " + callName + ")");
                 return;
             }
             log.error(name + ": a round failed, the next round is in " + interval.toSeconds() + " seconds or at the next request", e);

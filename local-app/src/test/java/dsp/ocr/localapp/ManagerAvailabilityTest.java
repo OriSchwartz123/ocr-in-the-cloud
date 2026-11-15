@@ -105,6 +105,47 @@ class ManagerAvailabilityTest {
         assertFalse(available(brokenTime));
     }
 
+    // ---- scaling-and-lifecycle 5.1 (0002, "A live manager, and a manager marked for shutdown")
+
+    private static Instances.Found marked(Instances.Found manager) {
+        Map<String, String> tags = new HashMap<>(manager.tags());
+        tags.put(Instances.MARKED_FOR_SHUTDOWN, "11111111-1111-1111-1111-111111111111");
+        return new Instances.Found(manager.id(), manager.state(), tags, manager.launchTime());
+    }
+
+    @Test
+    void aFullManagerIsLiveButNotAvailable() {
+        Instances.Found full = manager("running", "active", Duration.ofSeconds(10), "2", "2");
+        assertTrue(ManagerAvailability.live(full, NOW));
+        assertFalse(available(full));
+    }
+
+    @Test
+    void liveFollowsTheRulesOfStateStatusAndHeartbeatWhateverTheCapacity() {
+        assertTrue(ManagerAvailability.live(manager("running", "active", Duration.ofSeconds(90), "5", "2"), NOW));
+        assertFalse(ManagerAvailability.live(manager("running", "active", Duration.ofSeconds(91), "0", "2"), NOW));
+        assertTrue(ManagerAvailability.live(manager("pending", "starting", Duration.ofSeconds(180), "1", "1"), NOW));
+        assertFalse(ManagerAvailability.live(manager("running", "starting", Duration.ofMinutes(4), "0", "2"), NOW));
+        assertFalse(ManagerAvailability.live(manager("running", "shutting-down", Duration.ofSeconds(10), "0", "2"), NOW));
+        assertFalse(ManagerAvailability.live(manager("stopped", "active", Duration.ofSeconds(10), "0", "2"), NOW));
+        assertTrue(ManagerAvailability.live(manager("running", "active", Duration.ofSeconds(-10), "0", "2"), NOW));
+    }
+
+    @Test
+    void liveDoesNotNeedTheClientsAndCapacityTagsAvailableDoes() {
+        Instances.Found noCounts = manager("running", "active", Duration.ofSeconds(10), null, null);
+        assertTrue(ManagerAvailability.live(noCounts, NOW));
+        assertFalse(available(noCounts));
+    }
+
+    @Test
+    void aMarkedManagerIsNeitherLiveNorAvailableWhateverItsHeartbeat() {
+        Instances.Found marked = marked(manager("running", "active", Duration.ofSeconds(5), "0", "2"));
+        assertFalse(ManagerAvailability.live(marked, NOW));
+        assertFalse(available(marked));
+        assertFalse(ManagerAvailability.live(marked(manager("pending", "starting", Duration.ofSeconds(5), "1", "2")), NOW));
+    }
+
     @Test
     void theLimitsAreTheOnesOf0002() {
         assertEquals(Duration.ofSeconds(90), ManagerAvailability.LIVE_ACTIVE);

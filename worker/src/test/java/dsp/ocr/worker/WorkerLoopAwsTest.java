@@ -81,14 +81,16 @@ class WorkerLoopAwsTest {
     private void startWorker(java.util.function.Function<Path, Engine> engines) {
         Worker.Environment production = Worker.Environment.production();
         Worker.Environment environment = new Worker.Environment(production.credentialsCheck(), production.sqsFactory(),
-                production.s3Factory(), engines, production.sleeper(), production.log(), production.extendInterval(),
-                production.visibilityTimeoutSeconds(), production.processingLimit());
+                production.s3Factory(), production.ec2Factory(), engines, production.sleeper(), production.log(),
+                production.extendInterval(), production.visibilityTimeoutSeconds(), production.processingLimit(),
+                production.watchInterval());
         List<String> args = new ArrayList<>();
         settings.toMap().forEach((key, value) -> args.add(key + "=" + (key.equals(Settings.KEY_BUCKET) ? run.bucket() : value)));
         args.add("ocr.tessdata=" + folderOfTessdata());
         args.add("credentials=profile");
         args.add("queue.worker=" + workerQueue);
         args.add("queue.results=" + resultsQueue);
+        args.add("environment=local");
         workerThread = new Thread(() -> status.set(Worker.run(args.toArray(new String[0]), System.err, environment)),
                 "worker-main");
         workerThread.setDaemon(true);

@@ -104,7 +104,7 @@ class ManagerAwsTest {
                 production.ec2Factory(), production.metadata(), run.names(), () -> managerId, LaunchTime.startOfTheProcess(),
                 production.clock(), production.sleeper(), keeping, production.extendInterval(),
                 production.visibilityTimeoutSeconds(), production.retryDelay(), production.heartbeatInterval(),
-                production.scalingInterval());
+                production.scalingInterval(), production.noClientsTime());
     }
 
     private void startManager(int managerClientsN) {
