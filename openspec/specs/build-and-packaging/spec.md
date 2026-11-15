@@ -168,3 +168,15 @@ The tests of `manager` SHALL use the fakes of the SDK's clients and the AWS test
 #### Scenario: A local test of the manager
 - **WHEN** `mvnw.cmd clean verify` is run on a computer with no AWS credentials and no network
 - **THEN** the local tests of the manager run on the fakes and pass, and no AWS test of the manager runs
+
+### Requirement: The three JARs are copied to dist
+
+The build SHALL copy `local-app.jar`, `manager.jar` and `worker.jar` to the folder `dist/` at the root of the repository, and git SHALL ignore that folder (0009, "Uploading the JARs"). The client is run from there, as `java -jar dist/local-app.jar`.
+
+#### Scenario: After a build
+- **WHEN** `mvnw.cmd clean verify` ends successfully
+- **THEN** `dist/` holds the three JARs of that build, and `java -jar dist/local-app.jar` with no arguments prints the usage line
+
+#### Scenario: Not committed
+- **WHEN** `git status` is run after a build
+- **THEN** nothing under `dist/` is listed
