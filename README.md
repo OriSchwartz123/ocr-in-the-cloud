@@ -144,7 +144,7 @@ java -jar dist/local-app.jar samples/input-example.txt samples/output-sample.htm
 - **Worker**, on EC2. Receives image tasks from its manager's worker queue, downloads the image, runs OCR (Tesseract 5.5.3 through bytedeco, 0010), uploads the text to S3, and sends an OCR result (0007, 0013, 0021).
 - **The cleanup script**, on the user's computer (section 2).
 
-They communicate only through SQS and S3. Managers also publish their state in EC2 tags, which clients and workers read (0002).
+They communicate only through SQS and S3. Managers also publish their state in EC2 tags, which clients and workers read (0002)..
 
 ### Components and queues
 
