@@ -56,6 +56,8 @@ Copy `config/app.properties.example` to `config/app.properties` (git ignores it)
 
 We use our own image, `ocr-base-v2` (`ami-0247297c5341a7583`, `us-east-1`): Ubuntu 26.04 LTS x86_64, Java 17, the AWS CLI v2, `eng.traineddata` of `tessdata` in `/opt/tessdata`, and the package `time` (0024, 0014). The JARs are **not** in the image: every instance downloads its JAR from S3 when it starts, so a code change needs no new image (0009).
 
+The assignment (p. 5) suggests an image that also holds the JARs, and downloading them in user-data only if an image cannot be created. We download them on every start although creating an image is possible, for two reasons: a code change does not need a new image, and there is no risk that a manager and workers run a version different from the client's, because all of them take the JARs that the client uploaded to S3. The price is the download on every start, which is inside the 23 to 28 seconds measured from the launch until the process was up. To put the JARs in the image instead, copy them to `/opt/dsp-ocr` while building the image, and remove the download from user-data (0009).
+
 A machine image belongs to one region (0024), and this one is in the student's account. To build it again, the steps of `docs/experiments/ocr-base-v2.md` in short:
 
 1. In the console, launch an Ubuntu Server 26.04 LTS x86_64 instance (we used `t3.micro`, 8 GiB) with the instance profile `LabInstanceProfile`. EC2 Instance Connect needs SSH open from `0.0.0.0/0` on this build instance only (`docs/experiments/aws-environment-test.md`); the system's own instances have no key pair and no inbound rule (0024).

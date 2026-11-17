@@ -108,6 +108,15 @@ The run command uses one JAR (assignment p. 3), but the OCR dependencies belong 
   - Verified that it is available in Ubuntu 26.04 (OpenJDK 17.0.21 from the Ubuntu repository), and it is in the machine image `ocr-base-v1` (`docs/experiments/aws-environment-test.md`).
   - The JDK in the development environment compiles to it.
 
+### JARs from S3 or inside the machine image
+
+The assignment (p. 5) suggests an image that also holds the JARs, and downloading them in user-data only if an image cannot be created. We download them although an image is possible.
+
+- A code change does not need a new image: building an image takes minutes and its ID must be updated in the settings.
+- No risk of a different version: the manager, the workers and the client all use the JARs that the client uploaded to S3, so they cannot run with a version different from the client's. With JARs in the image, an image that is not rebuilt after a code change would run old code.
+- The price: a download on every start, inside the 23 to 28 seconds measured from the launch until the process was up.
+- To move the JARs into the image: copy them to `/opt/dsp-ocr` while building the image, and remove the download from user-data (0024).
+
 ### The source of the credentials in the code
 
 - A mistake in the setup is found at once, at the first call. With a chain, another source would be loaded silently, and the mistake would show later, or not at all.
@@ -148,6 +157,7 @@ The run command uses one JAR (assignment p. 3), but the OCR dependencies belong 
 
 - One JAR for all roles: the manager and the local application would carry the OCR dependencies.
 - No machine image of our own, with user-data installing everything on every startup: a slower startup of every instance.
+- The JARs inside the machine image: no download on every start, but a new image for every code change, and a risk of a version that differs from the client's.
 - Two regions: close to the deactivation threshold of 20 instances, and complicates queues, machine images and keys.
 - Using the SDK versions from `code-examples`: they are older, and include a dependency on SDK v1.
 - Java 8, as in `code-examples`: requires an older Tess4J (5.19.0 is the last version compiled for Java 8).
