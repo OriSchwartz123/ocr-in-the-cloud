@@ -1,6 +1,6 @@
 2026-11-15 13:25:20.221 [main] INFO dsp.ocr.worker.Worker - settings: Settings[awsRegion=us-east-1, s3Bucket=dsp-ocr-orischwartz123-7k2m, amiId=ami-0247297c5341a7583, managerInstanceType=t3.small, workerInstanceType=t3.small, instancesGlobalCap=9], ocr.tessdata: /opt/tessdata, credentials: INSTANCE_PROFILE
 2026-11-15 13:25:22.835 [main] INFO dsp.ocr.worker.Worker - 2 OCR engines initialized
-2026-11-15 13:25:23.231 [main] INFO dsp.ocr.worker.Worker - worker started: 2 processing threads, worker queue https://sqs.us-east-1.amazonaws.com/316434618360/dsp-ocr-worker-2f8ded6f-f703-4f0c-8a9b-b36de4988bca
+2026-11-15 13:25:23.231 [main] INFO dsp.ocr.worker.Worker - worker started: 2 processing threads, worker queue https://sqs.us-east-1.amazonaws.com/<account>/dsp-ocr-worker-2f8ded6f-f703-4f0c-8a9b-b36de4988bca
 2026-11-15 13:25:24.241 [processing-2] WARN dsp.ocr.worker.Worker - image http://files.microscan.com/Technology/OCR/ocr_font_examples.jpg ended with PermanentError[description=host not found]
 2026-11-15 13:25:24.247 [processing-2] INFO dsp.ocr.worker.Worker - image 7d54ca86-6302-40fc-b502-07a607685498 line 10: permanent error, download 98 ms, no ocr
 2026-11-15 13:25:24.644 [processing-1] WARN dsp.ocr.worker.Worker - image http://www.columbiamt.com/CMT-Marking-Stamps/images/OCR-A-Font.gif ended with PermanentError[description=HTTP 404]

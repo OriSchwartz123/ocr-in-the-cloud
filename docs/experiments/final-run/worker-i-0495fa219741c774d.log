@@ -1,5 +1,5 @@
 2026-11-15 13:25:24.673 [main] INFO dsp.ocr.worker.Worker - settings: Settings[awsRegion=us-east-1, s3Bucket=dsp-ocr-orischwartz123-7k2m, amiId=ami-0247297c5341a7583, managerInstanceType=t3.small, workerInstanceType=t3.small, instancesGlobalCap=9], ocr.tessdata: /opt/tessdata, credentials: INSTANCE_PROFILE
 2026-11-15 13:25:28.111 [main] INFO dsp.ocr.worker.Worker - 2 OCR engines initialized
-2026-11-15 13:25:28.447 [main] INFO dsp.ocr.worker.Worker - worker started: 2 processing threads, worker queue https://sqs.us-east-1.amazonaws.com/316434618360/dsp-ocr-worker-2f8ded6f-f703-4f0c-8a9b-b36de4988bca
+2026-11-15 13:25:28.447 [main] INFO dsp.ocr.worker.Worker - worker started: 2 processing threads, worker queue https://sqs.us-east-1.amazonaws.com/<account>/dsp-ocr-worker-2f8ded6f-f703-4f0c-8a9b-b36de4988bca
 2026-11-15 13:25:38.450 [processing-2] ERROR dsp.ocr.worker.Worker - stopping: the worker queue or the results queue does not exist: the queues of its manager are gone (the receive failed)
 2026-11-15 13:25:38.451 [main] ERROR dsp.ocr.worker.Worker - the worker stops: the worker queue or the results queue does not exist: the queues of its manager are gone

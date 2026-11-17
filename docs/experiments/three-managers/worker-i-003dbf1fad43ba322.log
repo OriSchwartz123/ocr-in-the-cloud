@@ -1,6 +1,6 @@
 2026-11-15 17:00:12.171 [main] INFO dsp.ocr.worker.Worker - settings: Settings[awsRegion=us-east-1, s3Bucket=dsp-ocr-orischwartz123-7k2m, amiId=ami-0247297c5341a7583, managerInstanceType=t3.small, workerInstanceType=t3.small, instancesGlobalCap=9], ocr.tessdata: /opt/tessdata, credentials: INSTANCE_PROFILE
 2026-11-15 17:00:16.515 [main] INFO dsp.ocr.worker.Worker - 2 OCR engines initialized
-2026-11-15 17:00:16.867 [main] INFO dsp.ocr.worker.Worker - worker started: 2 processing threads, worker queue https://sqs.us-east-1.amazonaws.com/316434618360/dsp-ocr-worker-4959fb89-c2ae-480c-ba69-4b0810da112d
+2026-11-15 17:00:16.867 [main] INFO dsp.ocr.worker.Worker - worker started: 2 processing threads, worker queue https://sqs.us-east-1.amazonaws.com/<account>/dsp-ocr-worker-4959fb89-c2ae-480c-ba69-4b0810da112d
 2026-11-15 17:00:18.140 [processing-2] WARN dsp.ocr.worker.Worker - image http://www.barcodesoft.com/barcode-image/ocrbrep.png ended with PermanentError[description=HTTP 404]
 2026-11-15 17:00:18.147 [processing-1] INFO dsp.ocr.worker.Worker - image 1e96acb4-2f9a-4f3f-ad9e-8a8a7030b395 line 1: success, download 162 ms, ocr 344 ms
 2026-11-15 17:00:18.147 [processing-2] INFO dsp.ocr.worker.Worker - image 1e96acb4-2f9a-4f3f-ad9e-8a8a7030b395 line 5: permanent error, download 501 ms, no ocr

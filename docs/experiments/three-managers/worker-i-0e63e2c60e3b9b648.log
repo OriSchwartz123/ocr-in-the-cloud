@@ -1,6 +1,6 @@
 2026-11-15 17:00:12.047 [main] INFO dsp.ocr.worker.Worker - settings: Settings[awsRegion=us-east-1, s3Bucket=dsp-ocr-orischwartz123-7k2m, amiId=ami-0247297c5341a7583, managerInstanceType=t3.small, workerInstanceType=t3.small, instancesGlobalCap=9], ocr.tessdata: /opt/tessdata, credentials: INSTANCE_PROFILE
 2026-11-15 17:00:14.394 [main] INFO dsp.ocr.worker.Worker - 2 OCR engines initialized
-2026-11-15 17:00:14.738 [main] INFO dsp.ocr.worker.Worker - worker started: 2 processing threads, worker queue https://sqs.us-east-1.amazonaws.com/316434618360/dsp-ocr-worker-2c55ad70-9d19-4f8b-ac99-d63b9b91f5fa
+2026-11-15 17:00:14.738 [main] INFO dsp.ocr.worker.Worker - worker started: 2 processing threads, worker queue https://sqs.us-east-1.amazonaws.com/<account>/dsp-ocr-worker-2c55ad70-9d19-4f8b-ac99-d63b9b91f5fa
 2026-11-15 17:00:15.790 [processing-2] WARN dsp.ocr.worker.Worker - image http://www.idautomation.com/ocr-a-and-ocr-b-fonts/new_sizes_ocr.png ended with PermanentError[description=HTTP 404]
 2026-11-15 17:00:15.795 [processing-2] INFO dsp.ocr.worker.Worker - image 46df63e7-fe2f-4563-9e69-37c789966fac line 11: permanent error, download 201 ms, no ocr
 2026-11-15 17:00:16.066 [processing-1] WARN dsp.ocr.worker.Worker - image http://www.columbiamt.com/CMT-Marking-Stamps/images/OCR-A-Font.gif ended with PermanentError[description=HTTP 404]
