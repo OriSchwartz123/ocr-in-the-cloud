@@ -1,15 +1,30 @@
-# Assignment 1: OCR in the Cloud
+# OCR in the Cloud
 
-Distributed System Programming, BGU — due 22/11.
+A distributed OCR system on AWS, in Java 17. Assignment 1 of the Distributed System Programming course at Ben-Gurion University, 2026, published with the lecturer's permission.
+
+## About
+
+A local client submits a file of image URLs. Managers and workers on EC2 download the images, run Tesseract OCR and send back the text, and the client builds an HTML page of every image with its text. The components communicate only through SQS and S3.
+
+- **Elastic.** A client launches a manager only when no manager has room. Each manager launches workers by the depth of its queue (one per n messages, under a global instance cap), scales them down with hysteresis, and shuts itself down after 5 minutes with no clients.
+- **Fault tolerant.** A message is deleted only after its work is done, and its visibility timeout is extended by a heartbeat thread. A crashed manager's task returns to a shared queue and another manager finishes it: on EC2, the replacement was launched 28 seconds after the crash, and the output was correct.
+- **Concurrent without locks on task state.** The manager runs an actor-style thread pool keyed by task ID, so one task's state is touched by one thread at a time while different tasks run in parallel.
+- **A real bug found and fixed.** Over HTTP/2, the downloader's own stream cancel turned an `HTTP 404` into a transient error; the fix records the rejection before the cancel, and a test on a local HTTP/2 server proves it.
+- **Measured, not guessed.** The OCR library (Tesseract through bytedeco, 5.4 times faster than Tess4J on Linux), the instance type and the CPU credit mode were each chosen by an experiment on EC2.
+
+**How it was built.** Spec-driven, with [OpenSpec](openspec/) and AI assistance. Every design choice is a decision record in [`docs/decisions/`](docs/decisions/), 24 in all, with the alternatives that were rejected and why; every experiment is in [`docs/experiments/`](docs/experiments/).
+
+**Stack.** Java 17, Maven (four modules), AWS SDK for Java v2 (EC2, S3, SQS), Tesseract 5.5.3 through bytedeco, Jackson, JUnit.
+
+The course's code examples, which the design refers to as `code-examples/`, are not included in this repository.
+
+The rest of this file is the project's report as it was submitted.
 
 Every design choice below points to its decision record in [`docs/decisions/`](docs/decisions/) (written as `0001`, `0002`, …) or to the experiment that measured it in [`docs/experiments/`](docs/experiments/). Every number in this file comes from a real run; where something was not tested on AWS, it says so.
 
-## 1. Names and IDs
+## 1. Author
 
-| Name | ID |
-|------|----|
-|      |    |
-|      |    |
+Ori Schwartz ([OriSchwartz123](https://github.com/OriSchwartz123)).
 
 ## 2. How to run
 
